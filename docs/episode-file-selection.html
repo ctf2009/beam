@@ -1,0 +1,139 @@
+<p id="bkmrk-current-scope-%E2%80%94-1-de"><strong>Current scope — 1 December 2026:</strong> single-episode playback is integrated through <code>SingleEpisodeValidation</code>, reusing <code>BasicFilenameParser</code> and <code>StrictEpisodeValidator</code>. The general <code>EpisodeFileSelector</code> below supports richer component-level selection but is not a season-pack playback implementation. The live single-episode path applies the stricter restrictions below.</p>
+<p id="bkmrk-reading-order%3A-15.-r"><strong>Reading order: 15.</strong> Read after <a href="https://bookstack.example-tailnet.ts.net/link/464">Prowlarr search strategies and filter placement</a>. <a href="https://bookstack.example-tailnet.ts.net/link/451">Reading guide</a>.</p>
+<h2 id="bkmrk-purpose-and-boundary">Purpose and boundary</h2>
+<p id="bkmrk-given-an-authenticat">Given an authenticated Stremio request such as <code>series / tt0944947:1:2</code>, Beam resolves the series identity and requested season/episode from metadata, discovers candidate torrents, and must select the correct video file. A Prowlarr search hit, cached torrent, season-pack title, single-file response or large file is not proof that a file is the requested episode.</p>
+<p id="bkmrk-there-are-two-separa">There are two separate checks: <strong>release matching</strong> establishes that a candidate plausibly belongs to the requested series and could contain the episode; <strong>file matching</strong> establishes which actual file represents that episode. This page specifies file matching. Title aliases, fuzzy release-title matching thresholds, source taxonomy and quality-ranking policy remain separate design work. Matching episode numbers alone cannot establish series identity.</p>
+<h2 id="bkmrk-inputs-and-proposed-">Inputs and proposed result model</h2>
+<pre id="bkmrk-target%3A-seriesimdbid"><code>Target:
+  seriesImdbId = tt0944947
+  season = 1
+  episode = 2
+  episodeTitle = The Kingsroad  (display/context, not a numbering fallback)
+
+Provider file:
+  path = original path within the torrent
+  sizeBytes = actual file size
+  link = provider playback URL
+
+Selection result:
+  MATCHED       one unambiguous eligible file
+  NO_MATCH      no file satisfies identity rules
+  AMBIGUOUS     more than one distinct file satisfies identity rules
+  INVALID_RESPONSE  provider content is missing/malformed
+
+Each rejected file has a reason code; these are proposed internal
+diagnostics, not an implemented HTTP/API contract.</code></pre>
+<h2 id="bkmrk-numbered-matching-ru">Numbered matching rules — initial policy</h2>
+<table id="bkmrk-idrulereason-ep-01us"><tr><th>ID</th><th>Rule</th><th>Reason</th></tr>
+<tr><td>EP-01</td><td>Use the requested season and episode from the validated Stremio path and resolved metadata. Do not substitute a different episode when the requested one is absent.</td><td>Search and playback must retain the original target.</td></tr>
+<tr><td>EP-02</td><td>Preserve the original provider path. Parse a normalised copy case-insensitively, treating common release separators consistently. Convert numeric tokens to integers; leading zeroes do not change identity.</td><td>S01E02 and S1E2 express the same numbering.</td></tr>
+<tr><td>EP-03</td><td>Initially recognise explicit S&lt;season&gt;E&lt;episode&gt; and &lt;season&gt;x&lt;episode&gt; forms, including common separator variants such as S01.E02. Match complete numeric tokens, never substrings.</td><td>Episode 2 must not match episode 20. Unsupported forms remain unresolved.</td></tr>
+<tr><td>EP-04</td><td>A basename with an explicit episode-only E02 token may inherit the season from an unambiguous explicit season directory such as Season 01 or S01. Parse directory segments separately; do not concatenate arbitrary path text and assume a match.</td><td>Supports pack folder context without treating arbitrary numbers as episodes.</td></tr>
+<tr><td>EP-05</td><td>All explicit season/episode evidence must agree. If a filename says S02E02 inside Season 01, reject it as conflicting; neither value silently overrides the other. Multiple incompatible season directories are also ambiguous.</td><td>Conflicts are evidence of uncertainty, not permission to guess.</td></tr>
+<tr><td>EP-06</td><td>The selected file must resolve to exactly the target season and exactly one episode. An explicit different season or episode is rejected. A season-pack release title alone does not fill a missing season in an episode-only filename.</td><td>Require file/path evidence for final identity.</td></tr>
+<tr><td>EP-07</td><td>Recognise combined-episode lists/ranges as such and reject them initially, even if the target is included. Never truncate S01E01E02 or S01E01-E03 to the first parsed episode.</td><td>No reliable per-episode playback offset has been established.</td></tr>
+<tr><td>EP-08</td><td>Do not fall back to episode title, file position, bare numeric filename, largest file, pack order, release year or the provider’s top-level first-file fields.</td><td>These do not independently establish the requested episode.</td></tr>
+<tr><td>EP-09</td><td>Date-named episodes, absolute anime numbering and numbering-scheme conversions are deferred. Season 0 is allowed only when it explicitly matches the requested metadata episode; do not map specials to season 1.</td><td>Requires a deliberate metadata/numbering strategy rather than heuristics.</td></tr>
+<tr><td>EP-10</td><td>Apply the same selection rules to one-file and multi-file responses. A multi-file response may be a movie plus extras; it is not automatically a season pack.</td><td>Array length does not establish identity.</td></tr>
+<tr><td>EP-11</td><td>If multiple distinct eligible files match the same target, return AMBIGUOUS for that candidate initially. Do not choose the first/largest or silently invent a quality tie-breaker. Duplicate-record normalisation and alternate-version ranking need separate specification before enabling them.</td><td>Deterministic correctness before broader coverage.</td></tr>
+</table>
+<h2 id="bkmrk-worked-acceptance-ma">Worked acceptance matrix</h2>
+<p id="bkmrk-unless-stated-otherw">Unless stated otherwise, the target is S01E02, the release has passed series-identity validation, and the file is an otherwise eligible video. The numbered selection cases are exercised by EpisodeMatchingTests. Missing/non-array provider content is a future adapter contract; the selector accepts an already validated typed list and does not parse provider JSON.</p>
+<table id="bkmrk-provider-path-%2F-cond"><tr><th>Provider path / condition</th><th>Expected decision</th><th>Reason</th></tr>
+<tr><td>Show.S01E02.mkv</td><td>Match</td><td>Exact season and episode</td></tr>
+<tr><td>show.s1e2.mp4</td><td>Match</td><td>Case/zero-padding normalisation</td></tr>
+<tr><td>Show.S01.E02.mkv</td><td>Match</td><td>Explicit tokens with a separator</td></tr>
+<tr><td>Show.1x02.mkv</td><td>Match</td><td>Supported alternate numbered form</td></tr>
+<tr><td>Season 01/Show.E02.mkv</td><td>Match</td><td>Explicit, consistent season directory</td></tr>
+<tr><td>S01/Show.E02.mkv</td><td>Match</td><td>Explicit, consistent season directory</td></tr>
+<tr><td>Show.S01E20.mkv</td><td>Reject</td><td>WRONG_EPISODE; no substring matching</td></tr>
+<tr><td>Show.S02E02.mkv</td><td>Reject</td><td>WRONG_SEASON</td></tr>
+<tr><td>Season 01/Show.S02E02.mkv</td><td>Reject</td><td>CONFLICTING_NUMBERING</td></tr>
+<tr><td>Show.E02.mkv, with only a release title saying S01</td><td>Reject</td><td>UNRESOLVED_NUMBERING; no file/path season</td></tr>
+<tr><td>Season 01/02.mkv</td><td>Reject initially</td><td>Bare number is not a supported episode token</td></tr>
+<tr><td>Show.The.Kingsroad.mkv</td><td>Reject initially</td><td>No title-only fallback</td></tr>
+<tr><td>Show.S01.mkv</td><td>Reject</td><td>No episode identified</td></tr>
+<tr><td>Show.S01E01E02.mkv or Show.S01E01-E03.mkv</td><td>Reject initially</td><td>MULTI_EPISODE_UNSUPPORTED</td></tr>
+<tr><td>Show.2011.04.24.mkv</td><td>Reject initially</td><td>DATE_NUMBERING_UNSUPPORTED</td></tr>
+<tr><td>Show.014.mkv</td><td>Reject initially</td><td>Absolute/bare numbering unsupported</td></tr>
+<tr><td>Show.S00E02.mkv</td><td>Reject for S01E02; match for a valid S00E02 target</td><td>Specials retain season zero</td></tr>
+<tr><td>Sample/Show.S01E02.mkv</td><td>Reject</td><td>SAMPLE</td></tr>
+<tr><td>Show.S01E02.srt</td><td>Reject</td><td>NON_VIDEO</td></tr>
+<tr><td>Only one video, Show.S01E03.mkv</td><td>No match</td><td>Single-file response does not waive identity checks</td></tr>
+<tr><td>Two distinct eligible S01E02 videos</td><td>Ambiguous</td><td>No alternate-version ranking yet</td></tr>
+<tr><td>Empty content array</td><td>No match</td><td>No files</td></tr>
+<tr><td>Missing or non-array content</td><td>Invalid response</td><td>Malformed provider envelope</td></tr>
+</table>
+<h2 id="bkmrk-file-eligibility-and">File eligibility and filter order</h2>
+<p id="bkmrk-before-numbered-sele">Before numbered selection, require a usable provider file entry, supported video extension and link; exclude samples/extras using bounded filename/path tokens rather than arbitrary substring matches. The initial selector allowlist is mkv, mp4, m4v and webm (case-insensitive). Sample/samples, extra/extras, featurette/featurettes and trailer/trailers are excluded as bounded tokens anywhere in the path. This intentionally conservative vocabulary may exclude an unusually named legitimate title; no substring match is made inside a word such as Sampler. For this standalone episode selector, provider URL validation is outside the module; the movie Premiumize adapter already validates links. the selector receives opaque file IDs and paths, not links. Do not assume every recognised container/codec plays on every Stremio device.</p>
+<p id="bkmrk-after-one-unambiguou">After one unambiguous file is identified, apply the configured maximum size to that file, not the Prowlarr package total. Source/resolution exclusions and final ranking/caps remain separate rules. Never select a different episode because it is smaller or otherwise preferred. Malformed size/link data cannot become a playable result; exact general provider-validation rules are a separate contract.</p>
+<pre id="bkmrk-validated-target-%2B-c"><code>Validated target + candidate that passed series-identity matching
+  -&gt; cached availability confirmed for selected provider credentials
+  -&gt; obtain shared file information; generate current-request links using the current user's provider credentials
+  -&gt; validate file entries; exclude non-video / samples / extras
+  -&gt; parse explicit file and directory numbering
+  -&gt; reject unsupported, missing or conflicting numbering
+  -&gt; require exact target and a single-episode file
+  -&gt; zero matches: NO_MATCH; multiple distinct matches: AMBIGUOUS
+  -&gt; one match: apply selected-file size and other preferences
+  -&gt; eligible result enters ranking and per-resolution limits</code></pre>
+<p id="bkmrk-this-plain-text-flow">This plain-text flow renders directly in BookStack without Mermaid support. The parser/validator/selector portion now exists. Provider resolution and final size/preferences/ranking remain unwired. Shared file caches contain no credentials or playback links; the current configuration supplies credentials for request-local link generation.</p>
+<h2 id="bkmrk-actual-premiumize-se">Actual Premiumize season-pack evidence</h2>
+<p id="bkmrk-a-standalone-probe-o">A standalone probe on 29 November 2026 searched Prowlarr for Game of Thrones S01, received 76 candidates, and checked 20 title-selected pack candidates. Premiumize reported 18 cached. These counts are observations, not completeness or availability guarantees. One single-season candidate was then checked again and resolved. The probe fetched API data only; no video playback/download or transfer/create call was performed.</p>
+<pre id="bkmrk-prowlarr-candidate%3A-"><code>Prowlarr candidate:
+{
+  "title": "Game.of.Thrones.S01.1080p.BluRay.x264-RiPRG",
+  "size": 12351120737,
+  "infoHash": "61B1B98E59E197FD4588DB4517686FE2F78C8FE2",
+  "indexerId": 2
+}
+
+POST /api/cache/check
+Authorization: Bearer [configuration credential]
+Form fields shown decoded:
+items[]=magnet:?xt=urn:btih:61b1b98e59e197fd4588db4517686fe2f78c8fe2
+
+Observed response (selected fields):
+{
+  "status": "success",
+  "response": [true],
+  "filename": ["Game.of.Thrones.S01.1080p.BluRay.x264-RiPRG"],
+  "filesize": ["12351120737"]
+}
+
+POST /api/transfer/directdl
+Authorization: Bearer [configuration credential]
+Form fields shown decoded:
+src=magnet:?xt=urn:btih:61b1b98e59e197fd4588db4517686fe2f78c8fe2
+
+Observed selected file entry:
+{
+  "path": "Game.of.Thrones.S01.1080p.BluRay.x264-RiPRG/Game.Of.Thrones.S01E02.The.Kingsroad.mkv",
+  "size": 1209611721,
+  "link": "[redacted playback URL]"
+}</code></pre>
+<p id="bkmrk-cache-check%3A-http-20">Cache check: HTTP 200 in 498 ms. Resolution: HTTP 200 in 468 ms, status success, ten episode entries covering S01E01–S01E10. Their returned order was E08, E05, E02, E06, E04, E03, E01, E09, E07, E10. The top-level legacy filename referred to E08; it must not be used to choose the requested episode. For S01E02 the 1,209,611,721-byte file passes a 2,000,000,000-byte limit even though the pack is 12,351,120,737 bytes.</p>
+<p id="bkmrk-full-local-sanitised">Full local sanitised evidence: <code>.local/probes/premiumize-pack-resolution.json</code>. Playback URLs were redacted before persistence. This probe confirms this cached success path only. Link lifetime, cache disappearance between check/resolution, and an atomic cached-only guarantee remain unresolved. Beam must not initiate uncached downloads; no production resolution implementation is approved by this test alone.</p>
+<h2 id="bkmrk-cache-documentation">Cache documentation</h2><p id="bkmrk-all-cache-definition">All cache definitions, entry examples, lookup/population flows and capacity policy are maintained in <a href="https://bookstack.example-tailnet.ts.net/link/466">Beam caches — contents, request flow and population</a>. File matching rules on this page determine when an episode reference is safe to store.</p><h2 id="bkmrk-what-we-learned-from">What we learned from Comet</h2>
+<p id="bkmrk-source-inspection%2C-n">Source inspection, not a live Comet test: upstream commit <code>a3b75ecbefc494747c30ab484ff86c07c61585f0</code>, checked against remote HEAD on 29 November 2026. Comet uses torrent-parse-rank/RTN to parse filenames and StremThru for the inspected provider-selection path. Its strict IMDb episode gate requires parsed season and episode when numbered evidence exists; explicit mismatches fail. With no numbered evidence it supports air-date matching and a broader complete/year fallback. After gating, it scores single-episode matches above multi-episode matches, adds name/title/index preferences and a small file-size preference, then selects the highest score. No surviving strict match raises EPISODE_MATCH_NOT_FOUND.</p>
+<p id="bkmrk-beam-adopts-the-sepa">Beam adopts the separation between discovery candidates and file-level identity checks, not every Comet heuristic. Beam initially rejects combined episodes, date/absolute-number fallbacks, year-only fallback and unresolved alternate-file choices. Folder-context handling is Beam’s explicit design, not a claim that Comet guarantees identical parsing. Beam now uses its own BasicFilenameParser with no PTT/RTN dependency. PTT is the Python parsing engine, upstream RTN adds filtering/ranking, and Comet's torrent-parse-rank dependency supplies Rust implementations with Python-facing PTT/RTN APIs. None is required at runtime by Beam.</p>
+<ul id="bkmrk-comet-episode-matchi"><li><a href="https://github.com/g0ldyy/comet/blob/a3b75ecbefc494747c30ab484ff86c07c61585f0/comet/utils/parsing.py#L228-L271">Comet episode matching</a></li>
+<li><a href="https://github.com/g0ldyy/comet/blob/a3b75ecbefc494747c30ab484ff86c07c61585f0/comet/debrid/stremthru.py#L480-L624">Comet provider file parsing, gating and scoring</a></li>
+<li><a href="https://github.com/g0ldyy/comet/blob/a3b75ecbefc494747c30ab484ff86c07c61585f0/comet/services/media_search.py#L62-L87">Comet discovery season-pack policy</a></li>
+<li><a href="https://www.premiumize.me/api">Premiumize API contract</a></li></ul>
+<h2 id="bkmrk-implemented-architec">Implemented architecture and extension rules</h2>
+<pre id="bkmrk-episodefileselector-"><code>EpisodeFileSelector
+  FilenameParser interface -&gt; BasicFilenameParser
+  EpisodeValidator interface -&gt; StrictEpisodeValidator
+
+EpisodeFile(id, path) -&gt; EpisodeSelection(fileId?, reason, decisions[])
+ParsedEpisodePath -&gt; NumberingEvidence(season?, episode?, origin, rule)
+EpisodeMatch -&gt; MATCH | MISMATCH | UNSUPPORTED | AMBIGUOUS</code></pre>
+<p id="bkmrk-the-selector-is-the-">The selector is the single entry point for choosing among files. A result contains an opaque selected file ID only when one eligible file matches. Each file has a bounded reason code. No provider URLs are accepted or logged by this module. The caller must already establish series identity and validate the provider envelope, then validate the selected file's link and size and apply user preferences before playback. A file-selection success is not a playable-stream guarantee.</p>
+<p id="bkmrk-do-not-try-validator">Do not try validators until one accepts. One strict validator is injected today. Future strategies may handle explicitly unsupported schemes, but must never override a mismatch or conflict. Parsing identifies evidence; validation decides whether it establishes the target. A future ranker is separate and is not implemented.</p>
+<p id="bkmrk-basic-grammar%3A-s1e2%2C">Basic grammar: S1E2, S01.E02 and 1x02, case-insensitive, one to four digits per number. Space, dot, underscore and hyphen are accepted between the S-number and E-token. Episode-only E02 can use explicit season tokens in directory segments (Season 01, S01, or a bounded S01 token in a pack directory). A pack release title is not passed to the parser as invented folder context. All detected season evidence must agree. Combined episode lists/ranges are flagged unsupported rather than expanded, including E02E03, E02-E03, E02-03, 1x02x03 and continuations using +, &amp;, comma, ~, to, thru or and. Immediate letter suffixes such as E02v2 or E02a are conservatively unsupported. Numeric date and absolute formats remain unresolved; there is no speculative number fallback.</p>
+<p id="bkmrk-operational-bounds%3A-">Operational bounds: path up to 4,096 characters and 64 segments; reject blank/control-character paths, empty segments and dot/dot-dot segments. Both slash styles are recognised. Season is 0–9,999; episode 1–9,999. At most 2,000 files per selection; IDs must be unique, nonblank and at most 256 characters. Exceeding bounds produces no selected file. These are module bounds, separate from discovery caps and any future provider-body limit. A directory with an unexpanded numeric season range is conservatively unsupported.</p>
+<h2 id="bkmrk-verification-and-rem">Verification and remaining integration</h2>
+<p id="bkmrk-source%3A-src%2Fmain%2Fkot">Source: src/main/kotlin/dev/beam/EpisodeMatching.kt. Tests: src/test/kotlin/dev/beam/EpisodeMatchingTests.kt. Nine component tests cover the numbered matrix, explicit folder provenance, conflicts, multi-episode continuations, unsupported filenames, season zero, single wrong files, multiple matches, bounded sample tokens, resource limits and parser replacement without weakening strict validation. The sanitised real ten-file season-pack names are tested in their observed order, every rotation and reverse order; each selects file-2. No live provider request is required for these tests.</p>
+<p id="bkmrk-local-validation%3A-ba">Local validation: backend suite and JVM bootJar build; explicit frontend TypeScript/Vite build. Historical component-test suite at this checkpoint: 50 tests, 49 passed and one opt-in live Cinemeta test skipped. Current movie build evidence is maintained on page 457. Provider JSON validation, source/title matching, cache availability, size/URL eligibility, ranking and playback integration remain separate work. No deployment or new live playback acceptance is claimed. Keep raw filenames and links out of metric labels and ordinary trace attributes.</p>
+<p id="bkmrk-previous%3A-prowlarr-d"><a href="https://bookstack.example-tailnet.ts.net/link/464">Previous: Prowlarr discovery and filters</a> · <a href="https://bookstack.example-tailnet.ts.net/link/451">Beam reading guide</a></p><h2 id="bkmrk-implemented-single-e">Implemented single-episode restrictions</h2><p id="bkmrk-the-release-and-sele">The release and selected filename must independently identify the normalized exact series title (optionally its known start year) and exact requested season/episode. Supported markers include S01E02, S1E2 and 1x02. Reject wrong identity/year/numbering, combined episodes, season-only releases and explicit complete/pack/collection labels. After excluding samples, extras, trailers, featurettes and non-video files, exactly one main MKV/MP4/M4V/WebM must remain. Count before size/identity checks; an unknown second video still rejects the candidate. Require a positive file size and a valid unambiguous path; reject pack/season folders, conflicting episode-directory evidence and conflicting file/release technical facts. No abbreviated-filename, date or absolute-number fallback is enabled. Season 0–9999 and episode 1–9999 are supported by this path.</p><p id="bkmrk-preferences-apply-to">Preferences apply to the selected episode file after identity checks. Cache keys retain the full episode ID; metadata must contain that episode. This restriction is intentional until season-pack playback is designed and implemented. See <a href="https://bookstack.example-tailnet.ts.net/link/468">the implemented single-episode walkthrough</a>.</p>

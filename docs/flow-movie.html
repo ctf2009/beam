@@ -1,0 +1,323 @@
+<p id="bkmrk-deployed-locally-%E2%80%94-1"><strong>Deployed locally — 1 December 2026:</strong> provider refactor and Cinemeta redirect fix are running. 84 tests passed, one optional live test skipped. Stopped-app database backup and rollback image retained. Migration preserved all account/configuration values; integrity and foreign-key checks passed. Existing GOT S01E02 and Musk private cache entries remain usable. Fresh GOT S01E03 returned seven streams in 3,978 ms; repeat HIT 37 ms; a 1,024-byte media range returned HTTP 206. Blue Murder Motel metadata now resolves, but Prowlarr returned EMPTY_UNCONFIRMED and no streams. These are scripted checks, not full client playback acceptance. <a href="https://bookstack.example-tailnet.ts.net/link/457">Verification evidence</a>.</p><p id="bkmrk-local-source-refacto"><strong>Provider refactor — deployed locally 1 December 2026:</strong> <code>PlaybackService</code> now calls <code>StreamProvider.resolve</code>. <code>PremiumizeStreamProvider</code> owns its API sequence and both <code>Torrent Cache</code> and <code>User Torrent Cache</code>; discovery, matching and presentation have separate boundaries. The running service uses these provider boundaries. <a href="https://bookstack.example-tailnet.ts.net/link/473">Provider architecture, contracts, sequence diagram and migration details</a>.</p><p id="bkmrk-temporary-local-expi"><strong>Temporary local expiry test (1 December 2026):</strong> all Premiumize configurations use a 365-day <code>User Torrent Cache</code> TTL (31,536,000 seconds). The application default remains one hour. This retains links so their actual provider expiry can be observed; it does not guarantee that Premiumize accepts a link for that duration. Preferences, credentials, provider and Prowlarr revisions still invalidate entries. A TTL policy change also invalidates private entries: the next request obtains fresh links, without clearing shared caches. Reads do not extend expiry.</p><p id="bkmrk-movie-request-walkth"><strong>Movie request walkthrough.</strong> Follow one request from Stremio through discovery, provider checks and the final response.</p>
+<p class="callout info" id="bkmrk-this-page-describes-">The movie pipeline is implemented: cache lookups, Cinemeta/Prowlarr discovery, Premiumize availability/direct links, movie validation, filters and Stremio streams. Series flows remain design references. See <a href="https://bookstack.example-tailnet.ts.net/link/457">acceptance evidence</a> for automated tests and live HTTP checks; Chris has now confirmed movie playback in Stremio.</p>
+<p id="bkmrk-all-candidate-hashes">All candidate hashes, cache entries and provider payloads below are illustrative. The example.com URLs are fake. Cache keys follow the implementation convention. The stored movie Torrent Cache payload shape is shown below; metadata examples remain simplified views of structured SQLite records.</p>
+<p id="bkmrk-flow-overview"><a href="https://bookstack.example-tailnet.ts.net/link/466">Flow overview</a></p>
+<h2 id="bkmrk-agreed-starting-cach">Agreed starting cache policy</h2>
+<p id="bkmrk-these-are-configurab">These starting policies are implemented for movies. Premiumize supplies one provider-configured link TTL (one hour by default; 365 days in the local expiry test) for every configuration; each configuration keeps separate entries. Metadata TTL/capacity is admin-configurable. Additional cache capacity limits and LRU are deferred.</p>
+<table id="bkmrk-cachestarting-ttlcon"><tbody><tr><th>Cache</th><th>Starting TTL</th><th>Conditions</th></tr>
+<tr><td><code>User Torrent Cache</code></td><td>Default: 1 hour (3,600 seconds); local expiry test: 365 days (31,536,000 seconds)</td><td>Private to the user and configuration. Invalidate when credentials, provider or preferences change. Provider-level Premiumize policy, shared by all configurations. One hour remains provisional until link lifetime is established.</td></tr>
+<tr><td><code>Torrent Cache</code></td><td>24 hours (86,400 seconds)</td><td>Shared validated content information, without playback links. Recheck current provider availability before resolving user links.</td></tr>
+<tr><td><code>IMDb Metadata Cache</code> — movies</td><td>7 days (604,800 seconds)</td><td>Also enforce the agreed MB/count limits and whole-title LRU.</td></tr>
+<tr><td><code>IMDb Metadata Cache</code> — series</td><td>24 hours (86,400 seconds)</td><td>Refresh series metadata so new episodes can be discovered. Episode records share their parent’s freshness and eviction group.</td></tr>
+<tr><td><code>Indexer Cache</code> — non-empty results</td><td>6 hours (21,600 seconds)</td><td>Reuse the generic candidate list for that exact query.</td></tr>
+<tr><td><code>Indexer Cache</code> — successful empty result</td><td>5 minutes — reserved, not active</td><td>Prowlarr empty aggregate results are unconfirmed, so they are not cached. This policy requires a source that can confirm a successful empty search.</td></tr>
+</tbody></table>
+<p id="bkmrk-cache-hits-do-not-ex">Cache hits do not extend freshness. Measure TTL from population or a successful refresh. Expired entries are misses; do not serve them merely because storage has not removed them. The configured link window is Beam’s retention policy, not a Premiumize expiry guarantee. The observed provider payload contained no explicit expiry field.</p>
+<p id="bkmrk-metadata-retains-its">Metadata retains its existing 100 MB / 50,000-entry starting capacity and whole-title LRU. Capacity budgets/LRU for the new caches are deferred. Fixed TTL and revision invalidation are implemented; link-failure recovery remains open. An <code>Episode Lookup Cache</code> retention policy will be settled when the series flows are aligned with the revised title-keyed design.</p>
+<p id="bkmrk-see-the-cache-key-re">See the <a href="https://bookstack.example-tailnet.ts.net/link/463#bkmrk-cache-key-convention">cache key reference</a> for naming rules.</p><h2 id="bkmrk-the-scenario">The scenario</h2><p id="bkmrk-the-user-selects-the">The user selects The Matrix (1999). Prowlarr returns four release candidates, A–D. Premiumize has A, C and D cached. Applying the user's preferences leaves A and D as the two final streams.</p>
+<h2 id="bkmrk-sequence%3A-first-requ">Sequence overview</h2><p class="callout success" id="bkmrk-all-beam-caches-are-">All Beam caches are empty at the start of this example.</p>
+<p id="bkmrk-"><a href="https://bookstack.example-tailnet.ts.net/uploads/images/gallery/2026-12/KLFeD98ilZkAjitL-sequence-movie.png" target="_blank"><img src="https://bookstack.example-tailnet.ts.net/uploads/images/gallery/2026-12/scaled-1680-/KLFeD98ilZkAjitL-sequence-movie.png" alt="Movie flow — shared and user torrent caches"></a></p>
+<p id="bkmrk-click-the-diagram-to">Click the diagram to view it at full size. Dashed arrows show responses; yellow notes show processing inside Beam.</p>
+<h2 id="bkmrk-1.-stremio-asks-beam">1. Stremio asks Beam</h2>
+<pre id="bkmrk-get-%2Faddon%2Fbeam_api_"><code>GET /addon/BEAM_API_KEY/CONFIGURATION_ID/stream/movie/tt0133093.json
+
+No request body.</code></pre>
+<ul id="bkmrk-beam_api_key-is-the-"><li><code>BEAM_API_KEY</code> is the user's API key for accessing Beam.</li><li><code>CONFIGURATION_ID</code> identifies one of that user's saved configurations, including the provider, filter rules and other preferences.</li><li><code>movie</code> is the media type.</li><li><code>tt0133093</code> is the IMDb identifier supplied by Stremio.</li></ul>
+<p class="callout info" id="bkmrk-before-continuing%2C-b">Before continuing, Beam validates the API key and confirms that the configuration belongs to that user. It then loads the provider and preferences from the configuration. Provider credentials are retrieved from the configuration when needed for provider calls.</p>
+<p id="bkmrk-with-all-caches-empt">With all caches empty, Beam knows the media type and IMDb identifier, but not yet the movie's title or year.</p>
+<h2 id="bkmrk-2.-identify-the-movi">2. Check existing results and identify the movie</h2>
+<p id="bkmrk-1.-check-the-user-to"><strong>1.</strong> Check the <code>User Torrent Cache</code> for this user's configuration and movie. Result: <strong><span style="color: rgb(224, 62, 45);">Cache Miss</span></strong>.</p>
+<p id="bkmrk-proposed-lookup-key%3A"><strong>Lookup key:</strong> <code>beam:user-torrent:USER_A:CONFIG_A:movie:tt0133093</code>.</p>
+<p id="bkmrk-a-usable-hit-can-ret">A usable hit can return the previously filtered streams directly to Stremio. The entry must still be within Beam's reuse window and match the current configuration. A user can have several configurations, so user ID and IMDb ID alone are insufficient. Credential, provider or preference changes must invalidate the affected entry. The default reuse policy is one hour, overridden locally to 365 days for the expiry test; actual provider link lifetime remains to be established. A row merely existing is not enough.</p>
+<p id="bkmrk-2.-check-the-shared-"><strong>2.</strong> Check the shared <code>Torrent Cache</code> using <code>beam:torrent:movie:tt0133093</code>. Result: <strong><span style="color: rgb(224, 62, 45);">Cache Miss</span></strong>.</p>
+<p id="bkmrk-a-usable-hit-supplie">A usable hit supplies previously validated torrent hashes, file information and title details shared across users. It skips metadata and indexer discovery. Continue at section 4 to establish availability with the current provider, then resolve links in section 5. Skipping the availability check as well would require an agreed freshness policy; an earlier cached answer is not a permanent guarantee.</p>
+<p id="bkmrk-3.-check-the-imdb-me"><strong>3.</strong> Check the <code>IMDb Metadata Cache</code> using <code>beam:metadata:movie:tt0133093</code>. Result: <strong><span style="color: rgb(224, 62, 45);">Cache Miss</span></strong>. A usable metadata hit would supply the title and year and continue at section 3.</p>
+<p id="bkmrk-4.-query-the-configu"><strong>4.</strong> Query the configured metadata provider. Cinemeta is the initial default.</p>
+<p id="bkmrk-request%3A"><strong>Request:</strong></p><pre id="bkmrk-get-https%3A%2F%2Fv3-cinem"><code>GET https://v3-cinemeta.strem.io/meta/movie/tt0133093.json
+
+No request body.</code></pre>
+<p id="bkmrk-response%3A"><strong>Response:</strong></p><pre id="bkmrk-%7B-%22meta%22%3A-%7B-%22id%22%3A-%22t"><code>{
+  "meta": {
+    "id": "tt0133093",
+    "type": "movie",
+    "name": "The Matrix",
+    "year": "1999"
+  }
+}</code></pre>
+<p id="bkmrk-5.-process-the-respo"><strong>5.</strong> Process the response and store the movie metadata in the <code>IMDb Metadata Cache</code>.</p>
+<pre id="bkmrk-%7B-%22key%22%3A-%7B-%22type%22%3A-%22"><code>{
+  "key": "beam:metadata:movie:tt0133093",
+  "value": {
+    "imdbId": "tt0133093",
+    "type": "movie",
+    "title": "The Matrix",
+    "startYear": 1999,
+    "endYear": null,
+    "source": "CINEMETA",
+    "sourceId": "tt0133093"
+  }
+}</code></pre>
+<p id="bkmrk-6.-pass-the-title-an"><strong>6.</strong> Pass the title and year directly to the discovery stage. There is no second cache lookup after processing the response.</p>
+<h2 id="bkmrk-3.-find-a-torrent-th">3. Discover the torrent hashes</h2>
+<p id="bkmrk-beam-now-has-the-met">Beam now has the metadata needed to search the indexer provider.</p>
+<p id="bkmrk-1.-build-the-movie-q"><strong>1.</strong> Build the movie query from the title and year: <code>The Matrix 1999</code>.</p>
+<p id="bkmrk-2.-check-the-indexer"><strong>2.</strong> Check the <code>Indexer Cache</code> using <code>beam:indexer:prowlarr:movie:the%20matrix%201999:2000:100</code>. Result: <strong><span style="color: rgb(224, 62, 45);">Cache Miss</span></strong>.</p>
+<table id="bkmrk-key-componentmeaning"><tbody><tr><th>Key component</th><th>Meaning</th></tr>
+<tr><td><code>beam:indexer:prowlarr:movie</code></td><td>The application, cache, search provider and media-type prefix.</td></tr>
+<tr><td><code>the%20matrix%201999</code></td><td>The normalized movie title and year, with spaces encoded as <code>%20</code>.</td></tr>
+<tr><td><code>2000</code></td><td>The standard Movies category used by Newznab/Torznab-compatible indexers. It restricts the search to movie categories; it is not an IMDb identifier.</td></tr>
+<tr><td><code>100</code></td><td>The requested search-result limit in the current Beam request. This is a discovery budget, not the final number of Stremio streams.</td></tr></tbody></table>
+<p id="bkmrk-the-category-convent">The category convention is documented in the <a href="https://torznab.github.io/spec-1.3-draft/external/newznab/api.html">Torznab/Newznab category reference</a>. Indexer support and enforcement of search limits can vary; the parameter alone is not a guarantee that exactly 100 results are returned.</p>
+<p id="bkmrk-why-include-the-limi"><strong>Why include the limit in the example key?</strong> A search requesting 20 results may provide less coverage than one requesting 100. Keeping the limit distinguishes those result sets. If Beam adopts one fixed discovery limit, the key could omit it and invalidate entries when that limit changes. The current implementation keeps the 100 limit in this key and uses internal revision checks for invalidation.</p>
+<p id="bkmrk-3.-on-a-miss%2C-query-"><strong>3.</strong> On a miss, query the configured indexer provider—Prowlarr in this example. A usable hit would reuse the saved candidate list and skip this request.</p>
+<p id="bkmrk-request%3A-1"><strong>Request:</strong></p><pre id="bkmrk-get-%2Fapi%2Fv1%2Fsearch%3Fq"><code>GET /api/v1/search?query=The+Matrix+1999&amp;type=search&amp;categories=2000&amp;limit=100
+Host: configured Prowlarr instance
+X-Api-Key: [shared Prowlarr credential]
+
+No request body.</code></pre>
+<p id="bkmrk-the-matrix-needs-onl">The Matrix needs only one query. A movie with a word-internal apostrophe also searches the apostrophe-free spelling, combines the responses within a total 100-candidate limit, and caches the combined list under the original query key. See <a href="https://bookstack.example-tailnet.ts.net/link/464">movie spelling variants, request examples and failure handling</a>.</p><p id="bkmrk-response-%E2%80%94-four-cand"><strong>Response — four candidates:</strong></p><pre id="bkmrk-%5B-%7B-%22title%22%3A-%22the.ma"><code>[
+  {
+    "title": "The.Matrix.1999.1080p.BluRay.x264-EXAMPLEA",
+    "size": 1800000000,
+    "indexerId": 2,
+    "infoHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+    "title": "The.Matrix.1999.2160p.BluRay.x264-EXAMPLEB",
+    "size": 4200000000,
+    "indexerId": 2,
+    "infoHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  {
+    "title": "The.Matrix.1999.1080p.BluRay.x264-EXAMPLEC",
+    "size": 3500000000,
+    "indexerId": 2,
+    "infoHash": "cccccccccccccccccccccccccccccccccccccccc"
+  },
+  {
+    "title": "The.Matrix.1999.720p.BluRay.x264-EXAMPLED",
+    "size": 900000000,
+    "indexerId": 2,
+    "infoHash": "dddddddddddddddddddddddddddddddddddddddd"
+  }
+]</code></pre>
+<p id="bkmrk-a%E2%80%93d-are-labels-for-f">A–D are labels for following the example. The repeated-letter hashes are synthetic, not real test targets.</p>
+<p id="bkmrk-4.-normalise-and-val"><strong>4.</strong> Normalise and validate the returned candidate data, then store the generic candidate list in the <code>Indexer Cache</code>. All four example candidates are retained before user-specific filtering.</p>
+<pre id="bkmrk-%7B-%22key%22%3A-%22beam%3Aindex"><code>{
+  "key": "beam:indexer:prowlarr:movie:the%20matrix%201999:2000:100",
+  "value": {
+    "status": "CANDIDATES",
+    "candidates": [
+      {
+        "source": "prowlarr",
+        "indexerId": 2,
+        "rawTitle": "The.Matrix.1999.1080p.BluRay.x264-EXAMPLEA",
+        "packageSizeBytes": 1800000000,
+        "infoHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "source": "prowlarr",
+        "indexerId": 2,
+        "rawTitle": "The.Matrix.1999.2160p.BluRay.x264-EXAMPLEB",
+        "packageSizeBytes": 4200000000,
+        "infoHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      {
+        "source": "prowlarr",
+        "indexerId": 2,
+        "rawTitle": "The.Matrix.1999.1080p.BluRay.x264-EXAMPLEC",
+        "packageSizeBytes": 3500000000,
+        "infoHash": "cccccccccccccccccccccccccccccccccccccccc"
+      },
+      {
+        "source": "prowlarr",
+        "indexerId": 2,
+        "rawTitle": "The.Matrix.1999.720p.BluRay.x264-EXAMPLED",
+        "packageSizeBytes": 900000000,
+        "infoHash": "dddddddddddddddddddddddddddddddddddddddd"
+      }
+    ],
+    "mode": "GENERIC",
+    "reason": null,
+    "truncated": false,
+    "complete": true
+  }
+}</code></pre>
+<ul id="bkmrk-one-search-can-retur"><li>One search can return several torrents for the same title. Different hashes identify different torrent contents.</li><li>Normalise hashes to lowercase for comparison, deduplication and storage.</li><li>Prowlarr's size is the torrent/package size. Apply the individual-file size limit only after identifying the selected file. In the current movie implementation, user source/resolution exclusions are applied after file validation, keeping the shared cache independent of preferences.</li><li>Do not cache credentials or credential-bearing upstream URLs.</li></ul>
+<h2 id="bkmrk-4.-ask-premiumize-wh">4. Check the Stream Provider Cache</h2>
+<p id="bkmrk-the-stream-provider-">The <code>Stream Provider Cache</code> is held by the external provider, not by Beam. The provider in this example is Premiumize; future adapters may support other services.</p>
+<p id="bkmrk-1.-retrieve-the-curr"><strong>1.</strong> Retrieve the current user's provider credential from the configuration identified in section 1.</p>
+<p id="bkmrk-2.-submit-the-candid"><strong>2.</strong> Submit the candidate hashes in a known order: A, B, C, D.</p>
+<p id="bkmrk-request%3A-one-form-su"><strong>Request:</strong> one form submission with repeated <code>items[]</code> fields. The values are shown decoded; the HTTP client encodes them.</p>
+<pre id="bkmrk-post-https%3A%2F%2Fwww.pre"><code>POST https://www.premiumize.me/api/cache/check
+Authorization: Bearer [current user's Premiumize credential]
+Content-Type: application/x-www-form-urlencoded
+
+items[]=magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&amp;
+items[]=magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb&amp;
+items[]=magnet:?xt=urn:btih:cccccccccccccccccccccccccccccccccccccccc&amp;
+items[]=magnet:?xt=urn:btih:dddddddddddddddddddddddddddddddddddddddd</code></pre>
+<p id="bkmrk-illustrative-respons"><strong>Illustrative response:</strong></p><pre id="bkmrk-%7B-%22status%22%3A-%22success"><code>{
+  "status": "success",
+  "response": [
+    true,
+    false,
+    true,
+    true
+  ]
+}</code></pre>
+<p id="bkmrk-3.-associate-each-bo"><strong>3.</strong> Associate each boolean with the hash at the same input position. True means the provider reports that hash as cached; false means it is not cached.</p>
+<p id="bkmrk-a-missing%2C-malformed">A missing, malformed or failed answer is unknown, never cached=true. Only positively cached candidates continue. No separate Beam availability-cache entry is written here.</p>
+<table id="bkmrk-array-positioncandid"><tbody><tr><th>Array position</th><th>Candidate</th><th>Cached?</th><th>Next action</th></tr><tr><td>0</td><td>A — 1080p</td><td>true</td><td>Resolve</td></tr><tr><td>1</td><td>B — 2160p</td><td>false</td><td>Skip; do not call directdl</td></tr><tr><td>2</td><td>C — 1080p</td><td>true</td><td>Resolve</td></tr><tr><td>3</td><td>D — 720p</td><td>true</td><td>Resolve</td></tr></tbody></table>
+<h2 id="bkmrk-5.-obtain-files-and-">5. Resolve, validate and cache the candidates</h2>
+<p id="bkmrk-only-a%2C-c-and-d-cont">Only A, C and D continue. B was not cached by the stream provider.</p>
+<p id="bkmrk-1.-use-any-validated"><strong>1.</strong> Use any validated file information already returned by the shared <code>Torrent Cache</code> lookup in section 2. In this example that lookup missed.</p>
+<p id="bkmrk-lookup-key%3A-movie-%2B-"><strong>Lookup key:</strong> <code>beam:torrent:movie:tt0133093</code>. Under this revised design, one movie entry contains a list of validated torrents. There is no additional lookup of the same cache by hash here; the hash is a field within each candidate.</p>
+<p id="bkmrk-2.-for-each-cached-c"><strong>2.</strong> For each cached candidate, call Premiumize's <code>directdl</code> endpoint using the current user's credential. Obtain its file information and a generated playback URL.</p>
+<p id="bkmrk-there-are-three-sepa">There are three separate calls—one each for A, C and D. A shared cache hit can supply file details, but it cannot supply the user's playback links.</p>
+<p class="callout warning" id="bkmrk-treat-generated-link">Treat generated links as private to the provider configuration that requested them. Cross-account reuse has not been verified. Repeated calls returned different URLs, and the inspected response contained no explicit expiry field. The <code>User Torrent Cache</code> uses a provider-configured TTL: one hour by default, temporarily 365 days locally. Link lifetime and recovery from a failed cached link still need testing.</p>
+<p id="bkmrk-candidate-a-%E2%80%94-reques"><strong>Candidate A — request:</strong></p><pre id="bkmrk-post-https%3A%2F%2Fwww.pre-1"><code>POST https://www.premiumize.me/api/transfer/directdl
+Authorization: Bearer [current user's Premiumize credential]
+Content-Type: application/x-www-form-urlencoded
+
+src=magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</code></pre>
+<p id="bkmrk-candidate-a-%E2%80%94-respon"><strong>Candidate A — response, with a fake URL:</strong></p><pre id="bkmrk-%7B-%22status%22%3A-%22success-1"><code>{
+  "status": "success",
+  "content": [
+    {
+      "path": "The.Matrix.1999.1080p.BluRay.mkv",
+      "size": 1800000000,
+      "link": "https://cdn.example.com/token-abc/the-matrix.mkv"
+    }
+  ],
+  "location": "https://cdn.example.com/token-abc/the-matrix.mkv"
+}</code></pre>
+<p id="bkmrk-this-example-contain">This example contains one movie file, so its URL is <code>content[0].link</code>. The legacy <code>location</code> field mirrors that first link. A movie torrent can also contain samples or extras: select the validated file from <code>content[]</code> and use its <code>link</code>, rather than assuming the first file is always correct.</p>
+<p id="bkmrk-3.-validate-each-can"><strong>3.</strong> Validate each candidate's file information and extract the movie identity, filename, size, source and resolution. If normal filename matching fails, a matching release and immediate folder plus exactly one eligible abbreviated video may satisfy the <a href="https://bookstack.example-tailnet.ts.net/link/471">single-video fallback rules</a>. Subtitles and NFO files do not count as videos; ambiguity and conflicting facts still reject the candidate.</p>
+<p id="bkmrk-open-decision%3A-the-c"><strong>Implemented validation:</strong> the <a href="https://bookstack.example-tailnet.ts.net/link/471">initial movie validation and extraction rules</a> describe the deployed validator, including the bounded single-video folder fallback. The example assumes A, C and D each contain a valid copy of the requested movie. A provider cached hit alone does not establish movie identity.</p>
+<p id="bkmrk-4.-store-the-validat"><strong>4.</strong> Store the validated content information in the shared <code>Torrent Cache</code>, without user-specific preferences or playback links.</p>
+<p id="bkmrk-shared-entry%3A-one-mo"><strong>Shared entry:</strong> one movie entry containing three validated torrents—not three separate movie entries. These torrents passed the provider check for this request; that result is not a permanent or cross-provider availability guarantee.</p>
+<pre id="bkmrk-%7B-%22key%22%3A-%22beam%3Atorre"><code>{
+  "key": "beam:torrent:movie:tt0133093",
+  "value": {
+    "title": {
+      "imdbId": "tt0133093",
+      "type": "movie",
+      "title": "The Matrix",
+      "startYear": 1999,
+      "endYear": null,
+      "source": "CINEMETA",
+      "sourceId": "tt0133093"
+    },
+    "candidates": [
+      {
+        "infoHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "releaseTitle": "The.Matrix.1999.1080p.BluRay.x264-EXAMPLEA",
+        "path": "The.Matrix.1999.1080p.BluRay.mkv",
+        "size": 1800000000,
+        "facts": {
+          "resolution": "1080p",
+          "source": "DISC",
+          "codec": "H.264",
+          "releaseGroup": "EXAMPLEA",
+          "sourceDetail": "BluRay"
+        }
+      },
+      {
+        "infoHash": "cccccccccccccccccccccccccccccccccccccccc",
+        "releaseTitle": "The.Matrix.1999.1080p.BluRay.x264-EXAMPLEC",
+        "path": "The.Matrix.1999.1080p.BluRay.x264-EXAMPLEC.mkv",
+        "size": 3500000000,
+        "facts": {
+          "resolution": "1080p",
+          "source": "DISC",
+          "codec": "H.264",
+          "releaseGroup": "EXAMPLEC",
+          "sourceDetail": "BluRay"
+        }
+      },
+      {
+        "infoHash": "dddddddddddddddddddddddddddddddddddddddd",
+        "releaseTitle": "The.Matrix.1999.720p.BluRay.x264-EXAMPLED",
+        "path": "The.Matrix.1999.720p.BluRay.x264-EXAMPLED.mkv",
+        "size": 900000000,
+        "facts": {
+          "resolution": "720p",
+          "source": "DISC",
+          "codec": "H.264",
+          "releaseGroup": "EXAMPLED",
+          "sourceDetail": "BluRay"
+        }
+      }
+    ]
+  }
+}</code></pre>
+<p id="bkmrk-5.-apply-the-current"><strong>5.</strong> Apply the current configuration's preferences to the validated candidates, then deduplicate, rank within each resolution and apply the per-resolution cap.</p>
+<p id="bkmrk-example-configuratio"><strong>Example configuration:</strong> maximum individual file size 2 GB (2,000,000,000 bytes); exclude CAM and telesync; allow 2160p, 1080p and 720p; return at most one stream per resolution. These are example preferences, not defaults.</p>
+<table id="bkmrk-candidateresolutions"><tbody><tr><th>Candidate</th><th>Resolution</th><th>Selected-file size</th><th>Outcome</th></tr><tr><td>A</td><td>1080p</td><td>1.80 GB</td><td>Keep</td></tr><tr><td>C</td><td>1080p</td><td>3.50 GB</td><td>Reject for this request: exceeds 2 GB</td></tr><tr><td>D</td><td>720p</td><td>0.90 GB</td><td>Keep</td></tr></tbody></table>
+<p id="bkmrk-all-three-sources-ar">All three sources are BluRay, so the source filter removes none. C stays in the shared cache because another configuration may allow larger files. A and D occupy different resolution groups and both survive the cap. If two eligible 1080p candidates remained, ranking would choose which one survives; the smaller file wins, with the hash breaking equal-size ties.</p>
+<p id="bkmrk-6.-populate-the-prop"><strong>6.</strong> Populate the short-lived <code>User Torrent Cache</code> with the two filtered streams and their generated URLs.</p>
+<p id="bkmrk-proposed-entry%3A-the-"><strong>Private entry:</strong> the configuration ID prevents one user's configurations from sharing results built with different credentials or preferences. No separate provider credential is added to the cache key or payload. The returned playback URL is stored unchanged inside the encrypted private value; it must be treated as sensitive.</p>
+<pre id="bkmrk-%7B-%22key%22%3A-%22beam%3Auser-"><code>{
+  "key": "beam:user-torrent:USER_A:CONFIG_A:movie:tt0133093",
+  "value": {
+    "streams": [
+      {
+        "name": "Beam | 1080p",
+        "description": "The Matrix (1999)\nBluRay · H.264 · 1.80 GB",
+        "url": "https://cdn.example.com/token-abc/the-matrix.mkv",
+        "behaviorHints": {
+          "notWebReady": true,
+          "filename": "The.Matrix.1999.1080p.BluRay.mkv",
+          "videoSize": 1800000000
+        }
+      },
+      {
+        "name": "Beam | 720p",
+        "description": "The Matrix (1999)\nBluRay · H.264 · 0.90 GB",
+        "url": "https://cdn.example.com/token-def/the-matrix.mkv",
+        "behaviorHints": {
+          "notWebReady": true,
+          "filename": "The.Matrix.1999.720p.BluRay.x264-EXAMPLED.mkv",
+          "videoSize": 900000000
+        }
+      }
+    ]
+  }
+}</code></pre><p id="bkmrk-this-shows-the-decry">This shows the decrypted logical payload for explanation only. SQLite stores its encrypted form; <code>expires_at</code> is a separate row column set to population time plus 3,600 seconds, not a field in the stream JSON. In the indexer entry, <code>mode</code> records the search strategy; <code>truncated</code> indicates that an individual response or the combined spelling variants exceeded the retained 100 candidates. <code>complete</code> records whether all planned Beam-to-Prowlarr calls completed without a call-level failure; it does not prove that every underlying indexer succeeded.</p>
+<p id="bkmrk-this-is-a-private-ca">This is a private cache containing playable URLs, unlike the shared <code>Torrent Cache</code>. Beam's reuse deadline is a local policy, not a provider-issued expiry. A hit must respect current configuration validity; credential, provider or preference changes invalidate its entry.</p>
+<h2 id="bkmrk-7.-return-the-reques">6. Return results to Stremio</h2>
+<p id="bkmrk-return-the-two-eligi">Return the two eligible streams for A and D. The URLs below are the same example URLs placed in this configuration's <code>User Torrent Cache</code>.</p><pre id="bkmrk-%7B-%22streams%22%3A-%5B-%7B-%22na"><code>{
+  "streams": [
+    {
+      "name": "Beam | 1080p",
+      "description": "The Matrix (1999)\nBluRay · H.264 · 1.80 GB",
+      "url": "https://cdn.example.com/token-abc/the-matrix.mkv",
+      "behaviorHints": {
+        "notWebReady": true,
+        "filename": "The.Matrix.1999.1080p.BluRay.mkv",
+        "videoSize": 1800000000
+      }
+    },
+    {
+      "name": "Beam | 720p",
+      "description": "The Matrix (1999)\nBluRay · H.264 · 0.90 GB",
+      "url": "https://cdn.example.com/token-def/the-matrix.mkv",
+      "behaviorHints": {
+        "notWebReady": true,
+        "filename": "The.Matrix.1999.720p.BluRay.x264-EXAMPLED.mkv",
+        "videoSize": 900000000
+      }
+    }
+  ]
+}</code></pre>
+<p id="bkmrk-b-and-c-produce-no-s">B and C produce no stream. If no candidates survive, return <code>{"streams":[]}</code>. No playable URL is stored in a shared cache.</p>
+<h2 id="bkmrk-repeat-request%3A-what">Repeat request</h2>
+<table id="bkmrk-usable-cache-hitwhat"><tbody><tr><th>Usable cache hit</th><th>What Beam reuses</th><th>What happens next</th></tr>
+<tr><td><code>User Torrent Cache</code></td><td>Filtered streams for this user and configuration</td><td>Return the saved response while its reuse and configuration-validity conditions hold.</td></tr>
+<tr><td><code>Torrent Cache</code></td><td>Movie details and validated torrent/file candidates</td><td>Skip metadata/indexer discovery; perform the current provider checks and generate this user's links, then apply preferences.</td></tr>
+<tr><td><code>IMDb Metadata Cache</code></td><td>Title and year</td><td>Skip Cinemeta and continue to the Indexer Cache.</td></tr>
+<tr><td><code>Indexer Cache</code></td><td>Candidate list for this exact search</td><td>Skip Prowlarr and continue to the provider cache check.</td></tr></tbody></table>
+<p id="bkmrk-expired-or-invalid-e">Expired or invalid entries fall through to the next stage. Cache-hit behaviour does not bypass authentication or configuration ownership checks.</p>
+<h2 id="bkmrk-remaining-design-dec">Remaining design decisions</h2><ul id="bkmrk-movie-validation-and"><li>Review the <a href="https://bookstack.example-tailnet.ts.net/link/471">initial movie validation and extraction rules</a>; the initial ordering is resolution descending, then smaller file size and hash as a stable tie-break. This is not a quality score.</li><li>Capacity budgets for the new caches and remaining invalidation/refresh details; starting TTLs are agreed.</li><li>Whether a recent provider availability observation can safely avoid another check.</li><li>Playback-link lifetime and reuse behaviour; how to recover when a previously cached link fails.</li><li>The race where content disappears between cache/check and directdl. Cached-only playback must not fall back to transfer/create or an uncached download.</li></ul>
+<p id="bkmrk-flow-overview-%C2%B7-cach"><a href="https://bookstack.example-tailnet.ts.net/link/466">Flow overview</a> · <a href="https://bookstack.example-tailnet.ts.net/link/463">Cache policy reference</a></p><h2 id="bkmrk-implementation-bound">Implementation boundaries</h2><p id="bkmrk-the-default-result-c">The default result cap is three streams per resolution; this walkthrough deliberately uses one. The configuration UI supports excluded resolutions and <code>maxStreamsPerResolution</code> (1–20), alongside existing size/source filters. Sources are grouped for filtering: BluRay → DISC; WEB-DL/WEBRip → WEB; HDTV/TVRip → TV. Friendly labels use the detailed source when available.</p><p id="bkmrk-after-identity-check">After identity checks, Beam checks up to 100 unique hashes and resolves at most 20 cached hashes, with four direct-link requests in flight globally and a 30-second resolution budget. This bounds work and may omit additional candidates. Rejected files are excluded. A provider failure prevents caching the incomplete assembled result; valid streams already found may still be returned. Empty results are not cached. Prowlarr empty aggregate responses are not confirmed successful empty searches.</p><p id="bkmrk-deduplication-compar">Deduplication compares normalized filenames, file size, resolution and codec before applying the per-resolution cap. The shared cache remains independent of user preferences. All cached private streams are encrypted at rest. Provider calls never fall back to <code>transfer/create</code>.</p><h2 id="bkmrk-rejected-candidate-v">Rejected candidate versus provider failure</h2><p id="bkmrk-if-a-and-c-are-valid">If A and C are valid but B is a sample or wrong movie, discard B and cache A/C. A rejected candidate is a completed validation result. If a direct-link call fails or times out, return any valid streams already found but do not write the incomplete newly assembled shared/private result. Existing shared entries are not deleted by that failure. Indexer Cache remains independent. Empty movie results are not cached.</p><p id="bkmrk-deduplication-is-a-f">Deduplication is a filename/size/resolution/codec heuristic; Beam does not compare the file bytes. For a shared-cache hit, Beam resolves and validates files again using the current user’s credential, rather than returning links from the shared entry.</p><h3 id="bkmrk-limits-of-this-examp">Limits of this example</h3><p id="bkmrk-the-metadata-cache-e">The metadata cache example uses the logical Beam model; metadata is stored in structured SQLite columns, not a second JSON key/value row. Normal release title/year validation and hash deduplication occur before the provider cache check. The four candidates shown all pass that stage. The one-result-per-resolution example is a selected configuration, not the default (three).</p><p id="bkmrk-a-usable-shared-cach">A usable shared cache hit supplies only its retained candidate subset. If those candidates are now unavailable, Beam returns no eligible streams rather than automatically rediscovering within that request. Source availability can change; an empty response does not prove that no copy exists elsewhere. Read <a href="https://bookstack.example-tailnet.ts.net/link/463">cache reuse and invalidation boundaries</a> for failed calls, expired entries and direct Prowlarr configuration changes.</p>

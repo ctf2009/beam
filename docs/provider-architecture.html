@@ -1,0 +1,140 @@
+<p id="bkmrk-deployed-locally-%E2%80%94-1"><strong>Deployed locally — 1 December 2026:</strong> provider refactor and Cinemeta redirect fix are running. 84 tests passed, one optional live test skipped. Stopped-app database backup and rollback image retained. Migration preserved all account/configuration values; integrity and foreign-key checks passed. Existing GOT S01E02 and Musk private cache entries remain usable. Fresh GOT S01E03 returned seven streams in 3,978 ms; repeat HIT 37 ms; a 1,024-byte media range returned HTTP 206. Blue Murder Motel metadata now resolves, but Prowlarr returned EMPTY_UNCONFIRMED and no streams. These are scripted checks, not full client playback acceptance. <a href="https://bookstack.example-tailnet.ts.net/link/457">Verification evidence</a>.</p><p id="bkmrk-provider-refactor-de">Provider refactor deployed locally on 1 December 2026, including the Cinemeta redirect fix. This document describes the running implementation.</p>
+<h2 id="bkmrk-the-boundary-beam-ca">The boundary Beam calls</h2>
+<p id="bkmrk-the-addon-controller">The addon controller authenticates the Beam key, checks configuration ownership and parses the Stremio ID. PlaybackService selects a registered provider from the saved configuration, checks that the configuration is current, and asks it to resolve cached streams. It checks the configuration again before returning the result.</p>
+<pre id="bkmrk-interface-streamprov"><code class="language-kotlin">interface StreamProvider {
+    val id: String
+    val displayName: String
+    fun checkConnection(credential: ProviderCredential): ConnectionResult
+    fun resolve(request: PlaybackRequest): StreamResult
+}
+</code></pre>
+<p id="bkmrk-these-are-kotlin-cal">These are Kotlin calls inside Beam, not additional HTTP endpoints. PlaybackRequest contains the parsed video and typed configuration: provider, owner/configuration IDs, revision, preferences and a lazy credential handle. It does not require Premiumize endpoint names or expose database maps. Credentials are decrypted only when needed and are not part of shared cache entries.</p>
+<p id="bkmrk-streamresult-contain">StreamResult contains a Beam status, streams and whether the private cache supplied them. Each stream contains name, description, URL and behaviorHints. StreamProvider must return only verified cached content; it must never initiate an uncached download.</p>
+<h2 id="bkmrk-why-this-interface">Why this interface</h2>
+<table id="bkmrk-option-consequence-e">
+<thead>
+<tr>
+<th>Option</th>
+<th>Consequence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Expose checkCache and directDownload on every provider</td>
+<td>Makes all providers imitate Premiumize's API and leaves sequencing/caching in the application. Rejected.</td>
+</tr>
+<tr>
+<td>Provider resolves links from already discovered candidates</td>
+<td>Hides HTTP calls but forces discovery before provider short-circuit caches, or leaks those caches back to the caller. Rejected.</td>
+</tr>
+<tr>
+<td>Provider resolves the requested cached streams</td>
+<td>Provider owns its API sequence and content caches, while using shared discovery/matching/presentation components as needed. Selected.</td>
+</tr>
+</tbody>
+</table>
+<p id="bkmrk-a-future-provider-ca">A future provider can make one call, several calls or use different caches. It need not use ProviderCaches or PremiumizeApi. No TorBox or Real-Debrid implementation is included.</p>
+<h2 id="bkmrk-responsibilities-in-">Responsibilities in the source</h2>
+<table id="bkmrk-component-%2F-interfac">
+<thead>
+<tr>
+<th>Component / interface</th>
+<th>Responsibility</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AddonController</td>
+<td>Stremio HTTP/authentication, manifest and response mapping.</td>
+</tr>
+<tr>
+<td>PlaybackService / PlaybackConfigurations</td>
+<td>Typed application entry and configuration revision checks.</td>
+</tr>
+<tr>
+<td>StreamProviders</td>
+<td>Register providers, reject duplicate IDs, advertise available providers.</td>
+</tr>
+<tr>
+<td>StreamProvider / PremiumizeStreamProvider</td>
+<td>Connection verification and complete cached-stream resolution; provider owns orchestration.</td>
+</tr>
+<tr>
+<td>CandidateDiscovery / ProwlarrCandidateDiscovery</td>
+<td>Resolve metadata, choose search strategy, consult/populate Indexer Cache, discover candidates.</td>
+</tr>
+<tr>
+<td>MetadataAdapter</td>
+<td>Existing Cinemeta adapter boundary; TMDB remains deferred.</td>
+</tr>
+<tr>
+<td>SearchSource and Prowlarr search strategies</td>
+<td>Existing indexer/source and generic/structured query boundaries.</td>
+</tr>
+<tr>
+<td>ContentMatcher / MovieContentMatcher / SingleEpisodeContentMatcher</td>
+<td>Select the matching rules by media type; preserve conservative movie and single-episode validation.</td>
+</tr>
+<tr>
+<td>StreamPresentation</td>
+<td>File-size/source/resolution filters, deduplication, ranking, caps and friendly labels.</td>
+</tr>
+<tr>
+<td>PremiumizeApi / PremiumizeClient</td>
+<td>Provider-specific HTTP transport and payload parsing. Never called by PlaybackService.</td>
+</tr>
+<tr>
+<td>ProviderCaches / ProviderCacheSession</td>
+<td>Optional typed storage helper used inside Premiumize; shared facts and encrypted private streams.</td>
+</tr>
+<tr>
+<td>PremiumizeCachePolicy</td>
+<td>One private-link TTL policy for all Premiumize configurations.</td>
+</tr>
+<tr>
+<td>ContentCache</td>
+<td>SQLite JSON storage, encryption, freshness/version checks and cleanup.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="bkmrk-one-request%2C-from-st">One request, from Stremio to the provider</h2>
+<p id="bkmrk-stremio-selects-the-">Stremio selects The Matrix (1999), using an installed configuration:</p>
+<pre id="bkmrk-get-%2Faddon%2Fbeam_key%2F"><code class="language-http">GET /addon/BEAM_KEY/CONFIG_ID/stream/movie/tt0133093.json
+</code></pre>
+<p id="bkmrk-there-is-no-request-">There is no request body. Beam authenticates the key and loads CONFIG_ID. If its provider is premiumize, PlaybackService calls PremiumizeStreamProvider.resolve with that movie, configuration and preferences.</p>
+<ol id="bkmrk-premiumize-reads-use">
+<li>Premiumize reads <strong>User Torrent Cache</strong>. A current hit returns the saved private streams without Cinemeta, Prowlarr or Premiumize HTTP.</li>
+<li>On a miss it reads <strong>Torrent Cache</strong>. A hit supplies validated title/file facts; skip metadata and discovery, but confirm provider availability and obtain this user's links.</li>
+<li>If both miss, CandidateDiscovery resolves metadata through <strong>IMDb Metadata Cache</strong> / Cinemeta and candidates through <strong>Indexer Cache</strong> / Prowlarr.</li>
+<li>Premiumize validates candidate releases and sends eligible hashes to cache/check. Only explicit cached hits advance.</li>
+<li>Premiumize calls transfer/directdl separately for selected cached hashes, then matches files using the movie or single-episode matcher. Shared facts contain no playback URLs.</li>
+<li>StreamPresentation applies current preferences and constructs the final streams. Provider saves complete usable content and encrypted private results. Partial upstream failures may return valid streams but do not populate a complete assembled result.</li>
+<li>PlaybackService checks that the configuration is still current. The controller returns Stremio JSON.</li>
+</ol>
+<p id="bkmrk-illustrative-respons">Illustrative response (fake URL):</p>
+<pre id="bkmrk-%7B%22streams%22%3A%5B%7B%22name%22%3A"><code class="language-json">{"streams":[{"name":"Beam · 1080p","description":"The Matrix (1999)\nBluRay · 2.00 GB","url":"https://example.invalid/private-movie","behaviorHints":{}}]}
+</code></pre>
+<p id="bkmrk-for-an-episode%2C-the-">For an episode, the input is /stream/series/tt0944947:1:2.json. The single-episode matcher requires the correct series and S01E02. Season packs, combined episodes and multiple main videos remain rejected.</p>
+<h2 id="bkmrk-cache-ownership-and-">Cache ownership and compatibility</h2>
+<p id="bkmrk-provider-calls%2C-cont">Provider calls, content-cache reads/writes and private-link TTL are behind StreamProvider. Metadata and indexer caching stay behind discovery. The application does not construct cache keys or dictate remote call counts.</p>
+<p id="bkmrk-premiumize%27s-existin">Premiumize's existing keys, JSON shapes, encryption context and versions are preserved:
+- Torrent Cache: beam:torrent:movie:tt0133093
+- User Torrent Cache: beam:user-torrent:USER_ID:CONFIG_ID:movie:tt0133093
+- Episode equivalents use series:tt0944947:1:2.</p>
+<p id="bkmrk-premiumize-shared-fa">Premiumize shared facts retain 24 hours. Its private policy defaults to 3,600 seconds; the existing local 31,536,000-second expiry experiment is unchanged. Reads do not extend expiry. Private versioning includes configuration revision and TTL. Shared/indexer versions retain movie-v4 or single-episode-v1 plus discovery revision.</p>
+<p id="bkmrk-the-optional-helper-">The optional helper isolates other providers with an additional provider segment, for example beam:torrent:fixture:movie:tt0133093. Premiumize keeps its legacy namespace to preserve existing entries. Cross-provider sharing is deliberately not assumed. The helper currently supplies a 24-hour shared policy; a future provider can use different internal storage/policy without changing StreamProvider.</p>
+<p id="bkmrk-no-credentials-are-s">No credentials are stored separately in these cache values. Private playback URLs may themselves be bearer credentials and therefore remain encrypted and user/configuration scoped. Never reconstruct another user's URL by appending a key.</p>
+<h2 id="bkmrk-outcomes-and-concurr">Outcomes and concurrency</h2>
+<p id="bkmrk-found-means-usable-s">FOUND means usable streams. NOT_FOUND means no eligible streams survived. Upstream failures are not proof of absence: if all file-resolution calls fail, return UNAVAILABLE with an empty streams array. This corrects the previous NOT_FOUND diagnostic in that case. Unknown upstream status maps to UNAVAILABLE.</p>
+<p id="bkmrk-other-typed-outcomes">Other typed outcomes cover invalid responses, missing configuration, disabled playback, timeouts, rate limits and configuration changes. These remain diagnostic statuses; the Stremio response shape stays {"streams":[...]}.</p>
+<p id="bkmrk-premiumize-preserves">Premiumize preserves the existing 100 eligible hashes / 20 resolved cached candidates / four simultaneous file calls / 30-second resolution deadline. Revision checks prevent returning streams for a configuration changed during resolution. Provider-call failures prevent caching an incomplete assembled result; a rejected file alone does not discard valid candidates.</p>
+<h2 id="bkmrk-configuration-and-ex">Configuration and extension</h2>
+<p id="bkmrk-get-%2Fapi%2Fproviders-i">GET /api/providers is a browser-session endpoint restricted to fully authenticated user accounts. It returns the registered providers:</p>
+<pre id="bkmrk-%5B%7B%22id%22%3A%22premiumize%22%2C"><code class="language-json">[{"id":"premiumize","name":"Premiumize"}]
+</code></pre>
+<p id="bkmrk-the-ui-uses-this-lis">The UI uses this list. Configuration creation validates against the registry. Switching provider requires a replacement credential; existing encrypted credentials are never silently reused for a different provider. Connectivity checks use StreamProvider.checkConnection.</p>
+<p id="bkmrk-the-old-sqlite-confi">The old SQLite configurations table constrained provider to premiumize. A transactional, idempotent migration removes that constraint while preserving all columns, values, encrypted credentials and account foreign keys. The live migration completed after a stopped-app backup. Account and configuration values were preserved; integrity and foreign-key checks passed.</p>
+<p id="bkmrk-to-add-a-provider%3A-i">To add a provider: implement and register StreamProvider, map its API/errors into Beam models, choose its internal caching and credential handling, and test cached-only behaviour, isolation and configuration changes. The UI/registry and database require no new provider enum entry. Capability differences beyond the current one-credential/movie-and-single-episode model still need design.</p>
+<h2 id="bkmrk-verification-and-rem">Verification and remaining work</h2>
+<p id="bkmrk-tests-exercise-the-p">Tests exercise the public addon/configuration path with a synthetic alternative provider, preserved legacy encrypted private cache entries, cross-provider isolation, configuration changes during resolution, partial failures, the schema migration, existing authentication/MFA/CSRF and movie/episode rules. These tests use temporary databases and synthetic provider responses, not live playback.</p>
+<p id="bkmrk-the-refactor-does-no">The refactor does not implement packs, new providers, cached_at timestamps, extra cache LRU/capacity policies, link-failure recovery or a new parser. Native compilation remains separate work. Deployment is complete; scripted API and partial media retrieval checks passed. Full client playback remains separate acceptance.</p><p id="bkmrk-"><img src="https://bookstack.example-tailnet.ts.net/uploads/images/gallery/2026-12/rkaoJQMSFs7gIuGe-provider-architecture.png" alt="Deployed Beam provider sequence"></p>

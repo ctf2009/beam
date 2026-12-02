@@ -1,0 +1,47 @@
+package dev.beam
+
+import org.springframework.stereotype.Component
+import java.net.URLEncoder
+import java.util.Locale
+
+data class ContentCandidates(val status:String,val content:MediaContent? = null,
+    val candidates:List<ReleaseCandidate> = emptyList(),val complete:Boolean = true)
+
+/** Metadata and indexer orchestration are lazy: providers call this only when content caches miss. */
+interface CandidateDiscovery {
+    fun revision():String
+    fun discover(request:VideoRequest):ContentCandidates
+}
+
+@Component
+class ProwlarrCandidateDiscovery(private val metadata:MetadataResolver,private val search:DiscoveryService,
+    private val configuration:ProwlarrConfiguration,private val cache:ContentCache,
+    private val matchers:ContentMatchers,private val telemetry:BeamTelemetry):CandidateDiscovery {
+    override fun revision()=configuration.revision().toString()
+    override fun discover(request:VideoRequest):ContentCandidates {
+        val matcher=matchers.forRequest(request)?:return ContentCandidates("NOT_FOUND")
+        val revision=revision()
+        val resolved=telemetry.measure(TraceStage.METADATA) { step ->
+            metadata.resolve(request).also { step.outcome(it.status.name);step.cacheHit(it.cacheHit);telemetry.cacheResult(it.cacheHit) }
+        }
+        val title=resolved.title?:return ContentCandidates("METADATA_UNAVAILABLE")
+        val content=MediaContent(title,resolved.episode)
+        if(resolved.status!=ResolutionStatus.FOUND || !content.matches(request))return ContentCandidates("METADATA_UNAVAILABLE")
+        val query=DiscoveryQuery(request.key.type,title.imdbId,title.title,title.startYear,resolved.episode?.season,resolved.episode?.episode)
+        val plan=(if(configuration.settings().mode==SearchMode.STRUCTURED) ProwlarrStructuredQueryStrategy()
+            else ProwlarrGenericQueryStrategy()).plan(query)
+        val encoded=URLEncoder.encode(plan.query.lowercase(Locale.ROOT),Charsets.UTF_8).replace("+","%20")
+        val key="beam:indexer:prowlarr:${request.key.type}:$encoded:${plan.category}:100"
+        val version="${matcher.cacheVersion}:$revision"
+        val found=telemetry.measure(TraceStage.DISCOVERY) { step ->
+            val existing=cache.get(key,DiscoveryResult::class.java,version)
+            step.cacheHit(existing!=null)
+            (existing?:search.discover(request,resolved).also {
+                if(it.status=="CANDIDATES" && it.complete && it.candidates.isNotEmpty() && revision()==revision)
+                    cache.put(key,it,21600,version)
+            }).also { step.outcome(it.status);step.candidates(it.candidates.size);step.mode(it.mode) }
+        }
+        if(revision()!=revision)return ContentCandidates("CONFIGURATION_CHANGED")
+        return ContentCandidates(found.status,content,found.candidates,found.complete)
+    }
+}

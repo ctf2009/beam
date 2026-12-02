@@ -1,0 +1,227 @@
+<p id="bkmrk-deployed-locally-%E2%80%94-1"><strong>Deployed locally — 1 December 2026:</strong> provider refactor and Cinemeta redirect fix are running. 84 tests passed, one optional live test skipped. Stopped-app database backup and rollback image retained. Migration preserved all account/configuration values; integrity and foreign-key checks passed. Existing GOT S01E02 and Musk private cache entries remain usable. Fresh GOT S01E03 returned seven streams in 3,978 ms; repeat HIT 37 ms; a 1,024-byte media range returned HTTP 206. Blue Murder Motel metadata now resolves, but Prowlarr returned EMPTY_UNCONFIRMED and no streams. These are scripted checks, not full client playback acceptance. <a href="https://bookstack.example-tailnet.ts.net/link/457">Verification evidence</a>.</p><p id="bkmrk-local-source-refacto"><strong>Provider refactor — deployed locally 1 December 2026:</strong> <code>PlaybackService</code> now calls <code>StreamProvider.resolve</code>. <code>PremiumizeStreamProvider</code> owns its API sequence and both <code>Torrent Cache</code> and <code>User Torrent Cache</code>; discovery, matching and presentation have separate boundaries. The running service uses these provider boundaries. <a href="https://bookstack.example-tailnet.ts.net/link/473">Provider architecture, contracts, sequence diagram and migration details</a>.</p><p id="bkmrk-temporary-local-expi"><strong>Temporary local expiry test (1 December 2026):</strong> all Premiumize configurations use a 365-day <code>User Torrent Cache</code> TTL (31,536,000 seconds). The application default remains one hour. This retains links so their actual provider expiry can be observed; it does not guarantee that Premiumize accepts a link for that duration. Preferences, credentials, provider and Prowlarr revisions still invalidate entries. A TTL policy change also invalidates private entries: the next request obtains fresh links, without clearing shared caches. Reads do not extend expiry.</p><p id="bkmrk-supporting-reference"><strong>Supporting reference.</strong> Read a <a href="https://bookstack.example-tailnet.ts.net/link/466">movie, episode or pack walkthrough</a> first. This page holds cache freshness, storage and capacity details so those flows stay focused. Movie metadata and content caches are implemented in SQLite. Single-episode playback and its caches are implemented; pack indexing remains future work.</p><h2 id="bkmrk-agreed-starting-cach">Agreed starting cache policy</h2>
+<p id="bkmrk-these-are-configurab">Starting policies agreed on 30 November 2026. Metadata TTLs and capacity limits are admin-configurable. New content-cache TTLs are implementation defaults, with the private link TTL supplied by the provider adapter. New-cache capacity limits/LRU are deferred; metadata retains its existing controls.</p>
+<table id="bkmrk-cachestarting-ttlcon"><tbody><tr><th>Cache</th><th>Starting TTL</th><th>Conditions</th></tr>
+<tr><td><code>User Torrent Cache</code></td><td>Default: 1 hour (3,600 seconds); local expiry test: 365 days (31,536,000 seconds)</td><td>Private to the user and configuration. Invalidate when credentials, provider or preferences change. Premiumize provider policy: the same configured TTL applies to every Premiumize configuration (one hour by default; 365 days in the local expiry test). Live link lifetime remains to be established; the one-hour starting value does not block the movie implementation.</td></tr>
+<tr><td><code>Torrent Cache</code></td><td>24 hours (86,400 seconds)</td><td>Shared validated content information, without playback links. Recheck current provider availability before resolving user links.</td></tr>
+<tr><td><code>IMDb Metadata Cache</code> — movies</td><td>7 days (604,800 seconds)</td><td>Also enforce the agreed MB/count limits and whole-title LRU.</td></tr>
+<tr><td><code>IMDb Metadata Cache</code> — series</td><td>24 hours (86,400 seconds)</td><td>Refresh series metadata so new episodes can be discovered. Episode records share their parent’s freshness and eviction group.</td></tr>
+<tr><td><code>Indexer Cache</code> — non-empty results</td><td>6 hours (21,600 seconds)</td><td>Reuse the generic candidate list for that exact query.</td></tr>
+<tr><td><code>Indexer Cache</code> — successful empty result</td><td>5 minutes — reserved, not active</td><td>Prowlarr empty aggregate results are unconfirmed, so they are not cached. This policy requires a source that can confirm a successful empty search.</td></tr>
+</tbody></table>
+<p id="bkmrk-cache-hits-do-not-ex">Cache hits do not extend freshness. Measure TTL from population or a successful refresh. Expired entries are misses; do not serve them merely because storage has not removed them. The configured link window is Beam’s retention policy, not a Premiumize expiry guarantee. The observed provider payload contained no explicit expiry field.</p>
+<p id="bkmrk-metadata-retains-its">Metadata retains its existing 100 MB / 50,000-entry starting capacity and whole-title LRU. Capacity budgets/LRU for the new caches are deferred. Fixed TTL and revision invalidation are implemented; link-failure recovery remains open. An <code>Episode Lookup Cache</code> retention policy will be settled when the series flows are aligned with the revised title-keyed design.</p>
+<h2 id="bkmrk-provider-policy-and-">Provider policy and storage decision</h2><p id="bkmrk-the-stream-provider-">The stream provider adapter supplies its playback-link TTL. Premiumize defaults to 3,600 seconds for all its configurations, with a temporary local override of 31,536,000 seconds; future providers may supply different durations. This controls freshness, not ownership: each user/configuration keeps its own <code>User Torrent Cache</code> entries. A read does not restart the clock.</p><p id="bkmrk-the-movie-implementa">The movie implementation uses SQLite key/value rows for the new caches, with JSON payloads and expiry timestamps. Private playback-link payloads are encrypted at rest using Beam’s existing encryption service. Expired reads are misses; a scheduled bounded cleanup removes expired rows. Additional cache capacity budgets and LRU are deferred; existing metadata capacity controls remain in place. No Redis service is required.</p><p id="bkmrk-implementation-statu"><strong>Implementation status:</strong> movie caches and provider-level TTL are implemented. See <a href="https://bookstack.example-tailnet.ts.net/link/457">local acceptance evidence</a> for the distinction between automated checks, live HTTP probes and Stremio playback.</p><h2 id="bkmrk-cache-key-convention">Cache key convention</h2>
+<p id="bkmrk-use-beam%3A%3Ccache-name">Use <code>beam:&lt;cache-name&gt;:&lt;identifying-values&gt;</code>. This is a logical naming convention compatible with Redis; it does not select Redis as the storage engine or replace existing SQLite columns.</p>
+<table id="bkmrk-cache-%2F-recordexampl"><tbody><tr><th>Cache / record</th><th>Example key</th></tr>
+<tr><td><code>User Torrent Cache</code></td><td><code>beam:user-torrent:USER_A:CONFIG_A:movie:tt0133093</code></td></tr>
+<tr><td><code>Torrent Cache</code> — movie</td><td><code>beam:torrent:movie:tt0133093</code></td></tr>
+<tr><td><code>IMDb Metadata Cache</code> — movie</td><td><code>beam:metadata:movie:tt0133093</code></td></tr>
+<tr><td><code>IMDb Metadata Cache</code> — series parent</td><td><code>beam:metadata:series:tt0944947</code></td></tr>
+<tr><td><code>IMDb Metadata Cache</code> — episode</td><td><code>beam:metadata:episode:tt0944947:1:2</code></td></tr>
+<tr><td><code>Indexer Cache</code> — movie query</td><td><code>beam:indexer:prowlarr:movie:the%20matrix%201999:2000:100</code></td></tr>
+<tr><td><code>Indexer Cache</code> — episode query</td><td><code>beam:indexer:prowlarr:series:game%20of%20thrones%20s01e02:5000:100</code></td></tr>
+<tr><td><code>Indexer Cache</code> — season query</td><td><code>beam:indexer:prowlarr:series:game%20of%20thrones%20s01:5000:100</code></td></tr>
+</tbody></table>
+<p id="bkmrk-the-indexer-key-incl">The indexer key includes the search provider, media type, query, category and requested result limit. The examples use lowercase, percent-encoded query text; the implementation lowercases the exact planned query using Locale.ROOT and percent-encodes UTF-8 with spaces as %20. Category and limit complete the key. Changing the shared indexer connection or search semantics must invalidate affected entries. Credentials never appear in keys.</p>
+<h2 id="bkmrk-storage-and-invalida">Storage and invalidation boundaries</h2>
+<p id="bkmrk-shared-caches-contai">Shared caches contain generic content information and no user credentials or playback links. The private <code>User Torrent Cache</code> deliberately contains configuration-scoped playable URLs and identifies its owning user/configuration. Credentials stay in the encrypted configuration store. Do not log playable links or secrets.</p>
+<p id="bkmrk-a-valid-user-cache-h">A valid user-cache hit can return the configuration’s filtered streams within the reuse window. A shared torrent hit skips metadata and discovery but still requires current provider checks and user-specific links. Preference or credential changes invalidate the private entry while leaving generic content available. Keep network calls outside database transactions.</p><h3 id="bkmrk-implemented-movie-st">Implemented movie storage and invalidation</h3><p id="bkmrk-content_cache-stores"><code>content_cache</code> stores <code>cache_key</code>, <code>payload</code>, <code>expires_at</code>, <code>private_value</code> and <code>version</code>. Shared payloads are JSON; private payloads are AES-GCM ciphertext bound to their cache key. Configuration changes increment an internal revision; Prowlarr changes increment its revision. Cache versions make older results misses, including late results from work started before a change. These internal versions contain no credentials and do not change the readable key examples above.</p><p id="bkmrk-every-five-minutes-s">Every five minutes Spring deletes up to 500 expired content-cache rows. Expired reads are already misses, so cleanup timing does not affect freshness. New-cache size/count limits and LRU are deferred. Metadata continues to use its existing structured tables and capacity policy.</p><p id="bkmrk-only-non-empty-succe">Only non-empty successful discovery is cached today. Prowlarr reports empty aggregate responses as <code>EMPTY_UNCONFIRMED</code>, so the five-minute confirmed-empty policy is reserved for a source that can prove success. Empty stream results and failed provider work are not saved as negative results. Invalid movie files may be rejected while valid files are cached; a provider failure prevents caching the incomplete assembled torrent/stream result.</p><h2 id="bkmrk-details%3A-metadata-hi">Details: metadata hits, misses and handoff</h2><h3 id="bkmrk-what-if-only-one-loo">What if only one lookup finds an entry?</h3>
+<p id="bkmrk-beam-needs-both-the-">Beam needs both the series context and the requested episode to continue this metadata/discovery path. Finding one row does not automatically make the combined lookup usable.</p>
+<table id="bkmrk-series-parentrequest">
+<tbody>
+<tr>
+<th>Series parent</th>
+<th>Requested episode</th>
+<th>What Beam does</th>
+</tr>
+<tr>
+<td>HIT — fresh parent from the configured metadata source</td>
+<td>Found</td>
+<td>Use both entries and continue to discovery. No Cinemeta request.</td>
+</tr>
+<tr>
+<td>HIT — fresh parent</td>
+<td>MISS — episode absent</td>
+<td>The series is known, but the requested episode is missing. When retry policy permits, make one Cinemeta series request to refresh the parent and episode list. If the returned list still lacks the requested episode, stop this discovery path with EPISODE_NOT_FOUND; do not choose a different episode.</td>
+</tr>
+<tr>
+<td>MISS — parent absent, expired or from the wrong metadata source</td>
+<td>Episode row found</td>
+<td>Do not use the episode row on its own. Its freshness is governed by its parent. When retry policy permits, make one Cinemeta series request and use the refreshed parent/episode data.</td>
+</tr>
+<tr>
+<td>MISS</td>
+<td>MISS</td>
+<td>When retry policy permits, make one Cinemeta series request to obtain both. This is the first-request example in the episode walkthroughs.</td>
+</tr>
+</tbody>
+</table>
+<p id="bkmrk-concrete-mixed-examp"><strong>Concrete mixed example:</strong> Beam finds the fresh “Game of Thrones” parent, but cannot find <code>tt0944947:1:2</code>. It calls <code>/meta/series/tt0944947.json</code> once—not an episode-specific endpoint. If Cinemeta returns S01E02, Beam refreshes the series snapshot and continues using that episode.</p>
+<p id="bkmrk-freshness-detail%3A-ep"><strong>Freshness detail:</strong> episode rows do not have independent TTLs in the current implementation. A row can still exist while its parent has expired; this is not a usable episode HIT. Whole-series eviction removes parent and episodes together, so a physically missing parent with an orphan episode is not a normal cache state.</p>
+<p id="bkmrk-refresh-and-failure-"><strong>Refresh and failure behaviour:</strong> a successful validated fetch replaces the whole series snapshot together, rather than patching only the missing row. If the snapshot exceeds the cache limits, Beam can use the fetched metadata for this request without storing it. If the fetch fails, existing rows remain but incomplete/stale metadata is not used to continue discovery.</p>
+<p id="bkmrk-retry-cooldown%3A-beam"><strong>Retry cooldown:</strong> Beam does not repeatedly call Cinemeta for the same missing episode or upstream failure. During an active cooldown, it returns the recorded unavailable/missing outcome rather than issuing another HTTP request. The requests described above happen only when that policy allows a refresh.</p>
+<p id="bkmrk-this-table-concerns-">This table concerns the metadata/discovery path. It does not prevent the earlier verified <code>Episode Lookup Cache</code> fast path from working without Cinemeta metadata when that separate content relationship remains valid.</p>
+<p id="bkmrk-the-metadata-resolve">The metadata resolver already returns the parent and requested episode after a fetch without rereading the cache. Selecting the requested episode during mapping rather than scanning the mapped list is a further recorded optimisation, not claimed as implemented.</p>
+<h2 id="bkmrk-implementation-detai">Implementation details: existing metadata cache</h2>
+<p id="bkmrk-the-following-preser">The metadata policy now has separate TTLs: movieTtlSeconds defaults to 604800 (7 days); ttlSeconds remains the series TTL, defaulting to 86400 (24 hours). The migration adds the movie setting and recalculates existing movie expiry from fetched_at. Episode freshness continues to follow its series parent.</p>
+<h3 id="bkmrk-admin-configuration">Admin configuration</h3>
+<p id="bkmrk-the-admin-ui-has-a-m">The admin UI has a Metadata cache form and usage display. Read access requires an authenticated MFA-complete admin. Saving requires recent authentication plus the normal CSRF and origin protections. Normal users and addon URL keys cannot manage this policy. Settings persist in SQLite and changes are audited as CACHE_POLICY_UPDATED.</p>
+<table id="bkmrk-settinginitial-value">
+<tbody>
+<tr>
+<th>Setting</th>
+<th>Initial value</th>
+<th>Accepted range</th>
+</tr>
+<tr>
+<td>Maximum metadata size</td>
+<td>100 MB</td>
+<td>1–10,000 integer MB</td>
+</tr>
+<tr>
+<td>Maximum total entries</td>
+<td>50,000</td>
+<td>1–1,000,000</td>
+</tr>
+<tr>
+<td>Series freshness (ttlSeconds)</td>
+<td>86,400 seconds (24 hours)</td>
+<td>1–31,536,000 seconds</td>
+</tr>
+<tr><td>Movie freshness (movieTtlSeconds)</td><td>604,800 seconds (7 days)</td><td>1–31,536,000 seconds</td></tr><tr><td>Retry cooldown</td>
+<td>300 seconds (5 minutes)</td>
+<td>1–86,400 seconds</td>
+</tr>
+</tbody>
+</table>
+<p id="bkmrk-beam_metadata_ttl_se">BEAM_METADATA_TTL_SECONDS and BEAM_METADATA_RETRY_SECONDS seed freshness/cooldown only when the singleton policy row is first created. Once saved, the database policy is authoritative across restarts. Both capacity limits apply simultaneously; reaching either can evict metadata. A save applies lower limits immediately. New freshness applies to existing records as fetched_at + ttl; existing retry deadlines retain their original values, while new attempts use the new cooldown.</p>
+<h3 id="bkmrk-what-mb-and-total-co">What MB and total count mean</h3>
+<p id="bkmrk-one-movie%2C-one-serie">One movie, one series parent and each episode count as separate entries. A series containing 73 episode rows occupies 74 entries. MB is decimal: 1 MB = 1,000,000 bytes. The measured payload is the sum of UTF-8 JSON serialization sizes of each TitleMetadata and EpisodeMetadata model; each row is counted once. Measurement is performed during mapping; the JSON itself is not stored. It includes serialized field names/nulls, but excludes SQLite indexes, page overhead, cache timestamps, audit data and retry bookkeeping. This is a precise logical payload budget, not a physical disk quota.</p>
+<p id="bkmrk-the-ui-separately-sh">The UI separately shows the shared database's allocated pages (page_count × page_size) and reusable pages (freelist_count × page_size). These include other Beam tables and exclude WAL/SHM files; they are not a metadata-only file-size reading. SQLite can reuse deleted space without shrinking its file. No automatic VACUUM runs in request paths. Disk allocation and audit/account growth are separate operational concerns. See <a href="https://www.sqlite.org/lang_vacuum.html">SQLite VACUUM documentation</a>.</p>
+<h3 id="bkmrk-lru-eviction-unit-an">LRU eviction unit and ordering</h3>
+<p id="bkmrk-a-title-is-the-evict">A title is the eviction unit: either one movie, or one series parent with every cached episode. A successful fresh episode lookup updates last_accessed_at on its parent. A fresh movie lookup updates its own timestamp. Missing episodes and failed lookups do not promote an entry. Fetch/save marks the new snapshot recent. Access does not reset fetched_at or extend expires_at.</p>
+<p id="bkmrk-when-limits-are-exce">When limits are exceeded, remove the oldest last_accessed_at title, cascading to episode rows and removing that title's retry records. Ties are broken deterministically by IMDb ID and media type. Continue until both entry count and payload bytes fit. A new snapshot that fits by itself is retained while older titles are evicted. Parent/episode reads and maintenance share a short in-process lock; network requests never hold it.</p>
+<p id="bkmrk-lru-is-not-%E2%80%9Cexpired-">LRU is not “expired first”: stale metadata stays bounded in the cache until refreshed or evicted by recency/capacity. Stale metadata is still not served. Limits are enforced at startup, successful cache writes and policy saves. There is no periodic title deletion or sliding TTL.</p>
+<h3 id="bkmrk-worked-example">Worked example</h3>
+<table id="bkmrk-stepcache-statelimit">
+<tbody>
+<tr>
+<th>Step</th>
+<th>Cache state</th>
+</tr>
+<tr>
+<td>Limit is 5 entries. Cache series A with 2 episodes, movie B and movie C.</td>
+<td>A uses 3 entries; B and C use 1 each. Total 5.</td>
+</tr>
+<tr>
+<td>User requests an episode of A.</td>
+<td>A becomes most recently used; all its episodes remain one eviction group.</td>
+</tr>
+<tr>
+<td>Movie D arrives.</td>
+<td>If B is oldest, remove B and keep A, C, D. Total remains 5.</td>
+</tr>
+<tr>
+<td>A later becomes oldest and more space is needed.</td>
+<td>Remove A and both episodes together, freeing 3 entries.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="bkmrk-oversized-snapshots-">Oversized snapshots and failure safety</h3>
+<p id="bkmrk-if-one-movie%2Fseries-">If one movie/series exceeds either limit by itself, serve the fetched requested metadata without caching the snapshot. Do not evict unrelated titles and do not cache a partial series. Remove any older cached copy of that same title to avoid retaining an incomplete older version. Subsequent requests can refetch it; the response remains a metadata MISS. Lowering limits can therefore increase upstream requests.</p>
+<p id="bkmrk-network%2Fvalidation-f">Network/validation failure leaves existing rows intact. A successful validated response atomically replaces a series snapshot; missing/malformed videos arrays reject the response, while an explicit valid empty array is an empty snapshot. A database failure rolls back changes and eviction together.</p>
+<h3 id="bkmrk-retry-bookkeeping-ha">Retry bookkeeping has its own bound</h3>
+<p id="bkmrk-metadata_attempts-is">metadata_attempts is separate from title/episode capacity. It contains at most 2,000 retry records. Expired deadlines are removed on startup, metadata saves, failed-attempt writes and policy changes. If still over the ceiling, retain the latest deadlines and discard the earliest (row ID breaks ties). This is cooldown bookkeeping, not the metadata LRU policy. Idle expired retry rows can remain until the next maintenance trigger, but the table is bounded. No user secrets are stored.</p>
+<h3 id="bkmrk-http-contract">HTTP contract</h3>
+<p id="bkmrk-same-origin-admin-br">Same-origin admin browser session; no Beam addon key. Selected headers and illustrative usage values:</p>
+<pre id="bkmrk-get-%2Fapi%2Fadmin%2Fmetad"><code>GET /api/admin/metadata-cache
+Cookie: __Host-BEAM_SESSION=EXAMPLE_SESSION
+
+HTTP 200
+{
+  "policy": {
+    "maxSizeMb": 100,
+    "maxEntries": 50000,
+    "ttlSeconds": 86400,
+    "movieTtlSeconds": 604800,
+    "retrySeconds": 300
+  },
+  "usage": {
+    "titles": 2,
+    "episodes": 73,
+    "entries": 75,
+    "payloadBytes": 18400,
+    "retryRecords": 2,
+    "databaseBytes": 131072,
+    "reusableDatabaseBytes": 4096
+  }
+}</code></pre>
+<pre id="bkmrk-put-%2Fapi%2Fadmin%2Fmetad"><code>PUT /api/admin/metadata-cache
+Content-Type: application/json
+Cookie: __Host-BEAM_SESSION=EXAMPLE_SESSION
+X-CSRF-TOKEN: EXAMPLE_CSRF_TOKEN
+
+{
+  "maxSizeMb": 50,
+  "maxEntries": 10000,
+  "ttlSeconds": 3600,
+  "movieTtlSeconds": 604800,
+  "retrySeconds": 120
+}
+
+HTTP 200
+Response: same policy/usage structure, with updated policy and post-eviction usage.</code></pre>
+<p id="bkmrk-invalid-bounds-retur">Invalid bounds return 400 with code INVALID_CACHE_POLICY. Invalid/missing JSON is handled by the normal request validation path. Unauthenticated requests return 401; non-admin, missing CSRF or expired recent-authentication checks return 403, using the existing security error codes. Unknown properties are rejected by the existing JSON configuration.</p>
+<h3 id="bkmrk-save-sequence">Save sequence</h3>
+<table id="bkmrk-from-%E2%86%92-toactionadmin">
+<tbody>
+<tr>
+<th>From → To</th>
+<th>Action</th>
+</tr>
+<tr>
+<td>Admin UI → Beam</td>
+<td>PUT policy with session and CSRF token</td>
+</tr>
+<tr>
+<td>Controller → Auth</td>
+<td>Require admin and recent authenticated identity</td>
+</tr>
+<tr>
+<td>Cache → SQLite</td>
+<td>Begin short write transaction; persist policy; recalculate expiry; remove LRU titles until both budgets fit; prune retries; append audit action</td>
+</tr>
+<tr>
+<td>SQLite → Cache → UI</td>
+<td>Commit, return current policy and usage; display confirmation</td>
+</tr>
+</tbody>
+</table>
+<h3 id="bkmrk-implementation-and-v">Implementation and validation</h3>
+<p id="bkmrk-metadatapolicy.kt-de">MetadataPolicy.kt defines the API and policy model; MetadataCache.kt handles migration, accounting, persisted settings and eviction. The React admin form is in frontend/src/main.tsx. Existing databases gain last_accessed_at, payload_bytes and episode_count columns, with values backfilled from existing parent/episode records. Initial recency is the original fetched_at. Parent/episode foreign keys and the full-video-ID primary key remain intact.</p>
+<p id="bkmrk-automated-tests-cove">Automated tests cover byte-driven and count-driven eviction, UTF-8 accounting, whole-series removal, recency on episode hits, oversize bypass, immediate policy changes, restart persistence, existing-schema migration, concurrent writes, retry bounding and admin/CSRF/recent-authentication gates. Browser visual acceptance is separate from these tests.</p>
+<p id="bkmrk-beam-reading-guide-%C2%B7"><a href="https://bookstack.example-tailnet.ts.net/link/451">Beam reading guide</a> · <a href="https://bookstack.example-tailnet.ts.net/link/465">Episode matching rules</a></p>
+<p id="bkmrk-beam-reading-guide"><a href="https://bookstack.example-tailnet.ts.net/link/451">Beam reading guide</a></p>
+<p id="bkmrk-beam-reading-guide-1"><a href="https://bookstack.example-tailnet.ts.net/link/451">Beam reading guide</a></p><h3 id="bkmrk-movie-reuse-and-inva">Movie reuse and invalidation boundaries</h3><p id="bkmrk-the-current-movie-ca">The current movie cache version is <code>movie-v4</code>. Beam's Prowlarr connection revision is included in shared/indexer versions; private versions also include the configuration revision. Saving Prowlarr settings through Beam increments its revision. Changing an enabled indexer directly inside Prowlarr does not notify Beam or invalidate existing entries automatically. The 1 December deployment bumped the movie version when TPB was disabled, forcing fresh movie discovery.</p><p id="bkmrk-a-fresh-torrent-cach">A fresh <code>Torrent Cache</code> hit is reused without searching for additional releases. Beam rechecks availability and resolves files for its retained hashes; if all are now unavailable, it does not automatically fall back to Prowlarr during that request. Shared TTL is fixed and hits do not refresh it. A new shared entry contains the validated subset actually resolved within the work budget, not every discovered or potentially cached torrent. Private hits return already-filtered links without new provider checks.</p><p id="bkmrk-non-empty-discovery-">Non-empty discovery is stored only when planned spelling-variant calls have no call-level failure. A failed variant may still yield usable streams from the successful call, but no new assembled indexer/torrent/private entry is saved. Prowlarr can hide individual indexer failures within a successful aggregate; Beam does not claim complete indexer coverage. Invalid files can be omitted without blocking valid-result caching. Provider errors prevent new assembled shared/private writes, while an existing shared entry remains until expiry/invalidation. Values larger than 4 MiB before encryption are not saved.</p><h2 id="bkmrk-admin-cache-clearing">Admin cache clearing and the local expiry test</h2>
+<p id="bkmrk-in-the-admin-ui%2C-cle">In the admin UI, <strong>Clear caches</strong> has separate buttons for <code>Metadata Cache</code> (the IMDb Metadata Cache), <code>Indexer Cache</code>, <code>Torrent Cache</code> and <code>User Torrent Cache</code>. Clearing affects all users, and removes only the selected cache. Metadata clearing also removes episode and retry rows, but preserves its saved capacity and freshness policy. Counts include expired rows awaiting cleanup. This deletes rows, not the SQLite file; disk space can remain allocated for reuse.</p>
+<p id="bkmrk-for-a-completely-col">For a completely cold request, pause searches, clear all four caches, then select a movie again. Clearing metadata alone can still produce a fast response from the User Torrent Cache or Torrent Cache. Requests already running may repopulate a cache after clearing. Beam cannot clear Premiumize’s external <code>Stream Provider Cache</code>.</p>
+<p id="bkmrk-request-%E2%80%94-admin-brow"><strong>Request — admin browser → Beam:</strong></p><pre id="bkmrk-get-%2Fapi%2Fadmin%2Fcache"><code>GET /api/admin/caches
+Cookie: __Host-BEAM_SESSION=&lt;authenticated admin session&gt;</code></pre>
+<p id="bkmrk-no-request-body.-exa">No request body. Example response (illustrative row counts):</p><pre id="bkmrk-%7B-%22caches%22%3A-%5B-%7B%22id%22%3A"><code>{
+  "caches": [
+    {"id":"metadata","name":"Metadata Cache","storedRows":40},
+    {"id":"indexer","name":"Indexer Cache","storedRows":5},
+    {"id":"torrent","name":"Torrent Cache","storedRows":3},
+    {"id":"user-torrent","name":"User Torrent Cache","storedRows":2}
+  ],
+  "premiumizeLinkTtlSeconds":31536000
+}</code></pre>
+<p id="bkmrk-request-%E2%80%94-clear-priv"><strong>Request — clear private links:</strong></p><pre id="bkmrk-post-%2Fapi%2Fadmin%2Fcach"><code>POST /api/admin/caches/user-torrent/clear
+Cookie: __Host-BEAM_SESSION=&lt;authenticated admin session&gt;
+X-CSRF-TOKEN: &lt;current session CSRF token&gt;
+Content-Type: application/json
+
+{}</code></pre>
+<p id="bkmrk-example-response%3A">Example response:</p><pre id="bkmrk-%7B%22cache%22%3A%22user-torre"><code>{"cache":"user-torrent","deletedRows":2}</code></pre>
+<p id="bkmrk-use-metadata%2C-indexe">Use <code>metadata</code>, <code>indexer</code> or <code>torrent</code> in the same path for the other buttons. The endpoint requires a fully authenticated admin, CSRF protection and recent authentication; the UI offers reauthentication when necessary, after which the admin retries the button. Every successful clear is audited. Unknown cache names return 404.</p>
+<p id="bkmrk-local-configuration%3A"><strong>Local configuration:</strong> <code>compose.yaml</code> sets <code>BEAM_PREMIUMIZE_LINK_CACHE_TTL_SECONDS=31536000</code>. The adapter accepts 1–31,536,000 seconds. Remove the override or set <code>3600</code>, then recreate the app container to restore the default. TTL changes invalidate old private entries; they are replaced on the next successful request or removed by normal expiry cleanup. No separate expiry-test mode or eviction worker was introduced. Other cache policies remain unchanged. No automatic recovery from an expired provider link is implemented yet; clear User Torrent Cache to request fresh links.</p><h2 id="bkmrk-todo-%E2%80%94-record-cache-">TODO — record cache population time</h2><p id="bkmrk-deferred-to-the-next"><strong>Deferred to the next implementation round (1 December 2026):</strong> add a <code>cached_at</code> timestamp to content-cache entries, including <code>User Torrent Cache</code>, recording when the current cached content or playback links were obtained. Set it on population or replacement; cache hits and TTL-only changes must preserve it. This will make link age directly measurable during Premiumize expiry testing, independently of <code>expires_at</code>. For existing entries, backfill only where the original population time can be reliably inferred; otherwise leave it unknown. Not implemented yet.</p><h2 id="bkmrk-todo-%E2%80%94-encapsulate-p">Decided — Beam-facing provider interface</h2><p id="bkmrk-design-decision-acce"><strong>Implemented and deployed locally (1 December 2026):</strong> the provider interface declares Beam operations and typed request/result models. The caller does not know endpoint names, call counts, sequencing or cache keys. Premiumize owns both content caches, API mapping and its link policy. Other providers can use different workflows. Existing Premiumize keys and encrypted payloads remain compatible; other providers have isolated namespaces when using the optional cache helper. See <a href="https://bookstack.example-tailnet.ts.net/link/473">provider architecture</a>.</p><p id="bkmrk-do-not-impose-premiu">Do not impose Premiumize’s two-stage API flow on other providers. A Beam operation may require several provider calls or none when an appropriate cached result is usable. Return explicit Beam outcomes for available content, unavailable content and provider failures, while preserving the cached-only requirement. Provider details remain available in internal diagnostics and provider documentation, but are not orchestration responsibilities of the calling pipeline. Exact method signatures and model shapes remain to be designed before implementation.</p><p id="bkmrk-torbox-may-operate-d">TorBox may operate differently from Premiumize. Before implementing its adapter, establish its availability checks, file resolution, link lifetime, reuse and invalidation behaviour from its API and tests. Do not assume Premiumize’s call sequence, payloads or retention rules apply to every provider. The provider boundary should hide those differences while allowing shared SQLite storage and common cache utilities.</p><p id="bkmrk-during-this-refactor">During this refactor, explicitly define which torrent/file facts are provider-independent and safely shareable, and which require provider-specific cache scope. Preserve user/configuration isolation for private links, encryption at rest, preference/credential invalidation, cached-only behaviour and admin cache-clearing controls. No provider credentials belong in shared cache keys or payloads.</p><h2 id="bkmrk-single-episode-cache">Single-episode cache integration — implemented 1 December 2026</h2><p id="bkmrk-the-same-four-cache-">The same four cache types now serve movies and single episodes. An episode key uses the full Stremio ID: <code>beam:torrent:series:tt0944947:1:2</code> and <code>beam:user-torrent:USER_ID:CONFIG_ID:series:tt0944947:1:2</code>. Shared entries contain title, episode and validated candidates without private links. Indexer entries use the episode query and category 5000. Retention matches movie caches: shared 24 hours, positive indexer six hours, private links use the provider policy (currently 365 days locally). Admin clear operations cover both media types. No separate Episode Lookup Cache, season-pack listing cache or cross-episode indexing is implemented. Provider encapsulation is implemented and deployed locally; cached_at remains deferred.</p>

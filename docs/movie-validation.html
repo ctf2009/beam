@@ -1,0 +1,111 @@
+<p id="bkmrk-initial-rules-for-re"><strong>Initial rules for review.</strong> This page defines the basic movie parser and validator used by <a href="https://bookstack.example-tailnet.ts.net/link/467">Flow 1</a>. The initial adapter is implemented as <code>BasicMovieValidator</code> behind <code>MovieValidator</code>. Series playback is not implemented by this change.</p>
+<h2 id="bkmrk-three-separate-jobs">Three separate jobs</h2><table id="bkmrk-jobquestionresultdat"><tbody><tr><th>Job</th><th>Question</th><th>Result</th></tr><tr><td>Data extraction</td><td>What does the release/file name tell us?</td><td>Title, year, resolution, source, codec and optional group.</td></tr><tr><td>Movie validation</td><td>Is this an unambiguous file for the requested movie?</td><td>Match, mismatch, unsupported or ambiguous.</td></tr><tr><td>User filtering</td><td>Does this valid result meet this configuration's preferences?</td><td>The streams saved in the private <code>User Torrent Cache</code>.</td></tr></tbody></table>
+<p id="bkmrk-parsing-describes-th">Parsing describes the filename; it does not inspect the video bytes or prove the uploader labelled them correctly. A provider cached hit establishes availability, not movie identity.</p>
+<h2 id="bkmrk-1.-inputs">1. Inputs</h2><p id="bkmrk-the-requested-identi">The requested identity comes from the metadata provider. Parse the Prowlarr release title early, then parse each actual file path returned by Premiumize.</p>
+<pre id="bkmrk-%7B-%22target%22%3A-%7B-%22imdbi"><code>{
+  "target": {
+    "imdbId": "tt0133093",
+    "type": "movie",
+    "title": "The Matrix",
+    "year": 1999
+  },
+  "releaseTitle": "The.Matrix.1999.1080p.BluRay.x264-GROUP",
+  "providerFile": {
+    "path": "The.Matrix.1999.1080p.BluRay.x264-GROUP.mkv",
+    "size": 1800000000
+  }
+}</code></pre>
+<p id="bkmrk-use-the-provider-fil">Use the provider file's size as <code>size</code>. Do not derive it from the release name or substitute the torrent's total package size. Keep the original release title and file path unchanged alongside extracted fields.</p>
+<h2 id="bkmrk-2.-extract-data">2. Extract data</h2><ol id="bkmrk-validate-the-path-an">
+<li>Validate the path and separate directories, basename and extension. Start with the existing MKV, MP4, M4V and WebM video allowlist. Use a temporary normalised copy for parsing; retain the original path for link selection.</li>
+<li>Locate the expected title and a plausible release year. Replace separators with spaces and collapse whitespace for title comparison. Compare case-insensitively; retain meaningful words and numbers. Do not remove a leading “The”, invent aliases or use substring-only matching.</li>
+<li>Identify the technical suffix after the title/year. Extract resolution, source, codec and optional release group from that suffix. This avoids interpreting words in movie titles as technical labels.</li>
+<li>Parse the file independently, then compare it with the release. If a file omits technical details, a consistent validated release may supply them. The original names are retained, but field-by-field provenance is not stored. Conflicting explicit values are not silently overwritten.</li>
+<li>Missing codec/group/detail stays <code>null</code>; missing source/resolution uses <code>UNKNOWN</code>. Unknown source does not mean BluRay or WEB-DL. Unknown resolution does not mean 1080p.</li></ol>
+<p id="bkmrk-illustrative-extract"><strong>Illustrative extracted result:</strong></p>
+<pre id="bkmrk-%7B-%22resolution%22%3A-%22108"><code>{
+  "resolution": "1080p",
+  "source": "DISC",
+  "codec": "H.264",
+  "releaseGroup": "GROUP",
+  "sourceDetail": "BluRay"
+}</code></pre>
+<p id="bkmrk-resolution%2C-source-a">Resolution, source and codec are separate fields. HDR, audio, language and edition parsing can be added later; this initial page does not pretend to cover every release convention.</p>
+<h2 id="bkmrk-3.-initial-movie-val">3. Initial movie-validation rules</h2><p id="bkmrk-these-are-conservati">These are the conservative rules for the first implementation. Reject unresolved identity instead of selecting an arbitrary file. Traces record stage counts and accepted/rejected file validation; exact per-candidate rejection reasons are not yet exposed.</p>
+<table id="bkmrk-rulebehaviour-mov-01"><tbody><tr><th>Rule</th><th>Behaviour</th></tr>
+<tr><td>MOV-01 — release identity</td><td>The parsed release title must match the requested canonical title after conservative normalisation, and its release year must equal the metadata year. Missing or unresolved title/year is unsupported. A clear mismatch is rejected.</td></tr>
+<tr><td>MOV-02 — numeric titles</td><td>Do not assume the first four-digit token is the release year. For <code>1917.2019.1080p</code>, the metadata title is 1917 and the year is 2019. For <code>2001.A.Space.Odyssey.1968</code>, 2001 belongs to the title. If the split cannot be established unambiguously, reject as unsupported.</td></tr>
+<tr><td>MOV-03 — actual file identity</td><td>Normal matching requires the selected filename to match the target title. Its year must agree when present. A missing filename year may inherit the already validated release year; a conflicting year cannot. If normal filename matching fails, the bounded single-video/folder fallback below may establish identity. Generic names such as <code>video.mkv</code> remain unsupported.</td></tr>
+<tr><td>MOV-04 — samples and extras</td><td>Exclude files in explicit sample/extra/trailer/featurette folders or carrying those markers outside the matched movie title. Filename title words are protected; title-plus-year directory names have the documented limitation below.</td></tr>
+<tr><td>MOV-05 — episode markers</td><td>Use the existing explicit SxxEyy / NxM recognition as evidence that a file is episodic. Reject explicit episode numbering outside the recognised movie title in this movie flow.</td></tr>
+<tr><td>MOV-06 — conflicting facts</td><td>If release and selected filename explicitly disagree about title, year, resolution, source group or codec, reject the candidate as ambiguous rather than choosing whichever value passes a filter.</td></tr>
+<tr><td>MOV-07 — exactly one match per torrent</td><td>After excluding irrelevant files, exactly one movie file must match. Zero normal matches may enter the single-video/folder fallback below; multiple matching cuts/encodes are ambiguous. Do not pick the first or largest file. Several different torrents may each produce one valid candidate.</td></tr>
+<tr><td>MOV-08 — size and bounds</td><td>Require a positive integer file size. Reuse the existing path/list bounds: at most 4,096 path characters, 64 segments and 2,000 files; reject control characters and empty, dot or parent-directory segments. Process names as data, never filesystem destinations.</td></tr>
+</tbody></table>
+<p id="bkmrk-strict-year-matching">Strict year matching will reject some legitimate regional-release-year differences. Alternative titles, year tolerance, editions, multi-part movies and collections are deliberately deferred. Detailed rejection reasons are a future diagnostic improvement, not currently stored.</p>
+<h3 id="bkmrk-single-abbreviated-v">Single abbreviated video fallback</h3><p id="bkmrk-when-no-filename-mat">Normal matching runs first: exactly one normal match is accepted; multiple normal matches reject the torrent. The fallback runs only when there are zero normal matches. Normal matching counts matching files, not all videos. The fallback instead requires one eligible video in total and uses its immediate containing folder to establish identity. The release title and that folder must each match the canonical movie title and year. There must be exactly one eligible MKV, MP4, M4V or WebM video after excluding explicit samples, extras, trailers and featurettes. Non-video items such as subtitles, artwork and NFO files do not count. A second unknown video blocks this fallback, even if its size is invalid. Existing list/path bounds and positive file size checks still apply.</p><p id="bkmrk-the-basename-must-co">The basename must contain the initials of every normalized title word (at least two initials), as a complete token, plus only recognised technical tokens or a prefix of the validated release group of at least three characters. Fallback technical tokens are <code>2160, 1080, 720, 480, 2160p, 1080p, 720p, 480p, 4k, x264, h264, x265, h265, hevc, av1, bluray, brrip, bdrip, web, webdl, webrip</code>. Bare resolution numbers are interpreted as progressive resolution here only. Title-initial tokens are excluded from technical extraction, so <code>ts</code> for Toy Story is not mistaken for telesync. This first implementation supports a specific abbreviation pattern, not arbitrary opaque filenames. Generic <code>video.mkv</code>, unrelated words, year tokens and episode markers remain unsupported. Explicit resolution/source/codec conflicts between file, folder and release reject the candidate. Missing technical facts inherit from the validated folder/release; user size/source/resolution filters run afterwards.</p><pre id="bkmrk-requested-movie%3A-the"><code>Requested movie: The Snowman and the Snowdog (2012)
+Release: The.Snowman.and.the.Snowdog.2012.1080p.BluRay.x264-SONiDO
+
+Provider content:
+[
+  {"path":"The.Snowman.and.the.Snowdog.2012.1080p.BluRay.x264-SONiDO[rarbg]/tsats_1080_son.mkv","size":1172967973},
+  {"path":"The.Snowman.and.the.Snowdog.2012.1080p.BluRay.x264-SONiDO[rarbg]/tsats_1080_son.nfo","size":316}
+]
+
+One eligible video:
+tsats = The Snowman and the Snowdog initials
+1080 = 1080p
+son = SONiDO group prefix
+
+Result: select the MKV, then apply the user's filters.
+Provider links are omitted from this example.</code></pre><p id="bkmrk-without-the-matching">Without the matching immediate folder, with a second eligible video, or with <code>tsats_720_son.mkv</code> conflicting with the 1080p release, this fallback rejects the candidate. This does not add support for movie collections or RAR extraction. Movie cache version 4 invalidates results created under the earlier filename-only rule.</p><h2 id="bkmrk-4.-what-enters-each-">4. What enters each cache</h2><p id="bkmrk-only-validated-conte">Only validated content candidates enter the shared <code>Torrent Cache</code>. User preferences are not applied when deciding which otherwise-valid candidates to remember.</p>
+<pre id="bkmrk-%7B-%22key%22%3A-%22beam%3Atorre"><code>{
+  "key": "beam:torrent:movie:tt0133093",
+  "value": {
+    "title": {
+      "imdbId": "tt0133093",
+      "type": "movie",
+      "title": "The Matrix",
+      "startYear": 1999,
+      "endYear": null,
+      "source": "CINEMETA",
+      "sourceId": "tt0133093"
+    },
+    "candidates": [
+      {
+        "infoHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "releaseTitle": "The.Matrix.1999.1080p.BluRay.x264-GROUP",
+        "path": "The.Matrix.1999.1080p.BluRay.x264-GROUP.mkv",
+        "size": 1800000000,
+        "facts": {
+          "resolution": "1080p",
+          "source": "DISC",
+          "codec": "H.264",
+          "releaseGroup": "GROUP",
+          "sourceDetail": "BluRay"
+        }
+      }
+    ]
+  }
+}</code></pre>
+<p id="bkmrk-the-value-above-matc">The value above matches the implemented shared payload shape. A release group is optional metadata, not a guarantee of quality. Field-by-field extraction evidence and rejection reason codes are not persisted yet.</p>
+<p id="bkmrk-for-the-current-requ">For the current request, apply size/source/resolution preferences, deduplication, ranking and per-resolution limits to these facts. Store the surviving streams with their user-specific URLs under <code>beam:user-torrent:USER_A:CONFIG_A:movie:tt0133093</code>.</p>
+<p id="bkmrk-example%3A-a-validated"><strong>Example:</strong> a validated 3.5 GB file remains in the shared cache. A configuration with a 2 GB limit excludes it from its user cache; a configuration with a 5 GB limit may include it. CAM and telesync extraction identifies source labels; whether to exclude them belongs to the configuration. Unknown source/resolution is represented by UNKNOWN and can be excluded explicitly. Initial ranking uses resolution descending, then smaller size and a stable hash tie-break; this is deterministic ordering rather than a quality score.</p>
+<h2 id="bkmrk-5.-examples-to-use-a">5. Examples to use as implementation tests</h2>
+<table id="bkmrk-input-%2F-situationexp"><tbody><tr><th>Input / situation</th><th>Expected result</th></tr>
+<tr><td><code>The.Matrix.1999.1080p.BluRay.x264-GROUP.mkv</code></td><td>Match with a consistent release; extract 1080p, DISC/BluRay, H.264; group comes from the release.</td></tr>
+<tr><td><code>The.Matrix.1999.720p.WEB-DL.H265-GROUP.mp4</code></td><td>Match with a consistent release; extract 720p, WEB/WEB-DL, H.265.</td></tr>
+<tr><td><code>The.Matrix.Reloaded.2003.1080p.mkv</code> for The Matrix (1999)</td><td>Mismatch; title and year differ.</td></tr>
+<tr><td><code>The.Matrix.1998.1080p.mkv</code></td><td>Mismatch under the initial exact-year rule.</td></tr>
+<tr><td><code>Sample/The.Matrix.1999.mkv</code></td><td>Reject as sample.</td></tr>
+<tr><td><code>The.Matrix.mkv</code> inside a validated The Matrix (1999) release</td><td>Match if otherwise unambiguous; inherit the release year and missing technical facts ; inheritance evidence is not separately stored.</td></tr>
+<tr><td><code>video.mkv</code> as the only file</td><td>Unsupported; one file is not proof of identity.</td></tr>
+<tr><td>Two matching movie files, e.g. two cuts</td><td>Ambiguous; no first/largest-file fallback.</td></tr>
+<tr><td><code>1917.2019.1080p.BluRay.mkv</code> for 1917 (2019)</td><td>Match; title 1917, year 2019.</td></tr>
+<tr><td><code>Cam.2018.1080p.WEB-DL.mkv</code> for Cam (2018)</td><td>Match; source WEB-DL, not CAM.</td></tr>
+<tr><td><code>The.Matrix.1999.1080p.BluRay.mkv</code> and release says 720p</td><td>Ambiguous; explicit resolution conflict.</td></tr>
+</tbody></table>
+<h2 id="bkmrk-pattern-reference">Implemented pattern reference</h2><p id="bkmrk-basicmovievalidator-"><code>BasicMovieValidator</code> normalizes title/filename text with Unicode NFKC, removes straight/curly/modifier apostrophes between letters, then applies lowercase and collapses other non-letter/digit separators to spaces. It recognizes the exact canonical title first. The release year must immediately follow that title; the current year matcher is <code>^(?:18|19|20|21)[0-9]{2}(?: |$)</code>. Remaining text must begin with a recognized technical/edition token or be empty. Unsupported suffixes are rejected; this is deliberately conservative.</p><table id="bkmrk-fieldrecognized-norm"><tbody><tr><th>Field</th><th>Recognized normalized tokens</th></tr><tr><td>Resolution</td><td>2160p / 4k → 2160p; 1080p; 720p; 480p. 1080i and 576p are not supported resolutions in this adapter.</td></tr><tr><td>DISC</td><td>bluray, blu ray, brrip, bdrip, dvdrip, dvd</td></tr><tr><td>WEB</td><td>web, web dl, webdl, webrip</td></tr><tr><td>TV</td><td>hdtv, pdtv, tvrip, telerip</td></tr><tr><td>CAM</td><td>cam, hdcam; HQCAM and CAMRip aliases are not currently recognized as CAM</td></tr><tr><td>TELESYNC / TELECINE</td><td>telesync, hdts, ts / telecine, hdtc, tc</td></tr><tr><td>SCREENER / WORKPRINT</td><td>screener, dvdscr, scr / workprint, wp</td></tr><tr><td>Codec</td><td>x264, h264, h 264, avc → H.264; x265, h265, h 265, hevc → H.265; av1 → AV1</td></tr><tr><td>Group</td><td>Terminal <code>-([A-Za-z0-9]{2,30})$</code> on the release title, excluding DL, RIP, WEB, DTS, AAC, AV1, X264 and X265. File-only group changes are not parsed.</td></tr><tr><td>Extras</td><td>Bounded sample(s), extra(s), featurette(s), trailer(s) tokens in directories or filename suffix</td></tr></tbody></table><p id="bkmrk-distinct-resolutions">Distinct resolutions, source groups or codecs in a suffix cause rejection. Source details within one group are not fully reconciled. Missing recognized source/resolution becomes UNKNOWN, so unsupported source aliases may remain UNKNOWN; excluding UNKNOWN is the conservative preference. Raw source/codec tokens are retained only within the original names, not separate evidence fields.</p><p id="bkmrk-known-title-folder-l"><strong>Known title-folder limitation:</strong> filename parsing protects words inside the recognized movie title, but an ancestor directory containing an extras marker is exempt only when its normalized full name equals the title. A title-plus-year folder containing such a word may therefore be rejected. Broader title-folder handling remains future work.</p><h2 id="bkmrk-existing-work-and-so">Existing work and sources</h2><p id="bkmrk-beam%27s-episodematchi">Beam's <code>EpisodeMatching.kt</code> already supplies bounded paths, explicit episode-number evidence, a sample/extra token pattern and conservative ambiguous-file rejection. Reuse those principles, with the movie-title protection above; the current <code>FilenameParser</code> returns episode-specific data and remains episode-specific. The movie path uses the implemented MovieValidator interface.</p>
+<p id="bkmrk-ptt-handlers-illustr"><a href="https://github.com/dreulavelle/PTT/blob/main/PTT/handlers.py">PTT handlers</a> illustrate field-specific pattern extraction and aliases. <a href="https://github.com/dreulavelle/PTT/blob/main/PTT/parse.py">PTT's parser</a> separates handler processing from title cleanup. <a href="https://github.com/dreulavelle/rank-torrent-name">RTN</a> adds filtering/ranking concerns. These are reference implementations; Beam does not currently depend on them. Preserve applicable licence notices if source is copied during implementation.</p>
+<p id="bkmrk-implementation-statu"><strong>Implementation status:</strong> basic matching/extraction and cache integration are implemented and tested. The adapter returns an accepted file or rejects the candidate; detailed rejection reason codes and persisted per-field evidence are not implemented. Parsing is conservative and may miss legitimate releases. Examples below are illustrative, not provider responses.</p>
+<p id="bkmrk-back-to-movie-flow-%C2%B7"><a href="https://bookstack.example-tailnet.ts.net/link/467">Back to movie flow</a> · <a href="https://bookstack.example-tailnet.ts.net/link/465">Existing episode rules</a></p><h2 id="bkmrk-implementation-model">Implementation model details</h2><p id="bkmrk-moviefacts.source-is"><code>MovieFacts.source</code> is the filter group (DISC, WEB, TV and the low-quality groups); <code>sourceDetail</code> preserves labels such as BluRay or WEB-DL. Codec values are H.264, H.265 and AV1. Title/year live once on the parent title object. The validated file carries its hash, release title, path, size and facts. Container is derived from the path extension rather than stored separately; field-by-field evidence is not persisted.</p><p id="bkmrk-the-initial-parser-r">The initial parser recognizes the canonical title before reading technical tokens. A filename with no year may inherit the verified release year. Only one matching main file is accepted. The implementation rejects conflicting source groups, resolutions and codecs; detailed edition, language, HDR and audio matching remains future work. Source details within the same broad source group are not independently reconciled yet.</p><h2 id="bkmrk-apostrophe-regressio">Apostrophe regression — A Bug’s Life</h2><p id="bkmrk-on-30-november%2C-a-li">On 30 November, a live investigation found that Cinemeta’s <code>A Bug's Life</code> and provider filenames such as <code>A.Bugs.Life.1998.1080p.BluRay.DDP.7.1.H.265-EDGE2020.mkv</code> normalized differently: <code>a bug s life</code> versus <code>a bugs life</code>. The adapter now removes apostrophes between letters before separator normalization, so both match. Year and full-title checks remain enforced. Tests cover straight/curly/modifier apostrophes, incorrect years and sequel titles.</p><p id="bkmrk-this-does-not-introd">This does not introduce fuzzy matching or support arbitrary tags/prefixes. For example, the observed release with <code>[Cartoon]</code> immediately after the year remains outside the initial accepted suffix grammar. The movie cache version changed to invalidate prior matching/discovery results.</p>

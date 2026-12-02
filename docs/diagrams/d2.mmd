@@ -1,0 +1,23 @@
+sequenceDiagram
+    actor U as User
+    participant UI as Beam UI
+    participant S as Beam service
+    participant DB as Account store
+    U->>UI: Enter username and temporary password
+    UI->>S: GET /api/auth/session
+    S-->>UI: Anonymous session cookie + CSRF token
+    UI->>S: POST /api/auth/login + CSRF
+    S->>DB: Check password, expiry and account status
+    S-->>UI: Restricted session; CHANGE_PASSWORD
+    UI->>S: POST /api/auth/required-password-change
+    S->>DB: Replace password hash; consume temporary credential
+    S-->>UI: Restricted session; ENROL_MFA
+    UI->>S: POST /api/auth/mfa/enrolment
+    S-->>UI: Pending secret + otpauth URI (no-store)
+    U->>UI: Scan QR locally; enter authenticator code
+    UI->>S: POST /api/auth/mfa/enrolment/confirm
+    S->>DB: Atomically confirm MFA and consume time step
+    S->>S: Rotate session ID; grant USER permissions
+    S-->>UI: AUTHENTICATED
+    UI->>S: GET /api/auth/session (fresh token)
+    Note over UI,S: No provider calls occur during registration

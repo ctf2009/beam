@@ -1,0 +1,20 @@
+sequenceDiagram
+    actor U as User
+    participant UI as Basic React UI
+    participant B as Beam
+    participant DB as SQLite WAL
+    participant P as Premiumize
+    U->>UI: Save Premiumize configuration
+    UI->>B: POST /api/configurations + session + CSRF
+    B->>DB: Encrypt credential and save owned configuration
+    B-->>UI: Safe configuration JSON, no secret
+    U->>UI: Verify connection
+    UI->>B: POST /api/configurations/{id}/verify
+    B->>DB: Read owned credential and revision
+    B->>P: GET account/info with Bearer key
+    P-->>B: JSON status and account state
+    B->>DB: Save outcome if credential revision unchanged
+    B-->>UI: Sanitised connectivity result
+    U->>UI: Get installation URL
+    UI->>B: GET /api/configurations/{id}/installation
+    B-->>UI: HTTPS manifest URL and stremio deep link

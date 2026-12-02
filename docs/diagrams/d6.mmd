@@ -1,0 +1,16 @@
+sequenceDiagram
+    actor U as User
+    participant UI as Beam UI
+    participant S as Stremio
+    participant B as Beam addon routes
+    participant DB as SQLite
+    U->>UI: Click Install
+    UI->>S: stremio:// URL
+    S->>B: GET keyed manifest URL
+    B->>DB: Validate current key, onboarding and ownership
+    B-->>S: Configuration-specific manifest
+    U->>S: Open a movie
+    S->>B: GET keyed stream/movie/id.json
+    B->>DB: Revalidate current key and ownership
+    B-->>S: streams = []
+    Note over S,B: No provider call, download or playback

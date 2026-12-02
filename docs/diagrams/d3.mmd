@@ -1,0 +1,25 @@
+sequenceDiagram
+    actor U as User or admin
+    participant UI as Beam UI
+    participant S as Beam service
+    participant DB as Account store
+    UI->>S: GET /api/auth/session
+    S-->>UI: Session cookie + CSRF token
+    U->>UI: Username and password
+    UI->>S: POST /api/auth/login
+    S->>DB: Verify password and account status
+    alt Invalid credentials
+        S-->>UI: 401 generic error (or 429 when throttled)
+    else Password accepted
+        S-->>UI: Restricted session; VERIFY_MFA
+        U->>UI: Current authenticator code
+        UI->>S: POST /api/auth/mfa/verify
+        S->>DB: Atomically validate and consume TOTP time step
+        alt Invalid, reused or expired code
+            S-->>UI: 401; remain restricted
+        else Valid code
+            S->>S: Rotate session ID; assign server-side role
+            S-->>UI: AUTHENTICATED + role
+            UI->>S: GET /api/auth/session (fresh token)
+        end
+    end

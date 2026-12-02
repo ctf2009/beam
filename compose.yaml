@@ -1,0 +1,62 @@
+# Laptop runtime is stopped after migration to example-host LXC 123.
+# These volumes retain the SAME tailnet identity. Do not start alongside the example-host runtime.
+# See docs/example-host-deployment.md; homelab uses compose.example-host.yaml.
+name: beam
+services:
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    environment:
+      PUID: "10001"
+      PGID: "10001"
+      TZ: Australia/Brisbane
+    volumes:
+      - prowlarr-config:/config
+    ports:
+      - "127.0.0.1:9696:9696"
+    restart: unless-stopped
+  tailscale:
+    image: tailscale/tailscale:v1.104.7
+    hostname: beam
+    entrypoint: ["tailscaled"]
+    command: ["--tun=userspace-networking","--state=/var/lib/tailscale/tailscaled.state","--socket=/var/run/tailscale/tailscaled.sock"]
+    volumes:
+      - tailnet-state:/var/lib/tailscale
+    tmpfs:
+      - /var/run
+      - /tmp
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+  app:
+    build: .
+    network_mode: service:tailscale
+    depends_on: [tailscale]
+    environment:
+      BEAM_DATA_DIR: /var/lib/beam
+      BEAM_MASTER_KEY_FILE: /run/beam-secrets/master.key
+      BEAM_PUBLIC_URL: https://beam.example-tailnet.ts.net
+      BEAM_MOCK_STREAMS: "true"
+      # Temporary local test: retain links to observe Premiumize's actual expiry.
+      BEAM_PREMIUMIZE_LINK_CACHE_TTL_SECONDS: "31536000"
+      SERVER_ADDRESS: 127.0.0.1
+      SERVER_PORT: 8080
+      SERVER_SSL_ENABLED: "false"
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+      JAVA_TOOL_OPTIONS: "-Dorg.sqlite.tmpdir=/run/beam-native"
+    volumes:
+      - app-data:/var/lib/beam
+      - encryption-key:/run/beam-secrets
+    tmpfs:
+      - /tmp
+      # SQLite JDBC extracts a shared library; only this dedicated mount needs exec.
+      - /run/beam-native:rw,exec,nosuid,nodev,size=16m,uid=10001,gid=10001,mode=0700
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+volumes:
+  prowlarr-config:
+  tailnet-state:
+  app-data:
+  encryption-key:

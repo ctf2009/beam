@@ -1,0 +1,17 @@
+sequenceDiagram
+    actor U as User
+    participant S as Stremio
+    participant C as Catalog / metadata
+    participant B as Beam
+    Note over U,B: Typical logical flow; requests may be cached or overlap
+    U->>S: Browse a row OR enter a search
+    S->>C: Catalog request, optionally with search text
+    C-->>S: Title cards with content IDs
+    U->>S: Select a movie
+    S->>C: Request title metadata if needed
+    C-->>S: Title details
+    S->>B: stream/movie/tt1254207.json
+    Note over S,B: Beam validates its key and configuration ownership
+    B-->>S: Iteration 1: streams = []
+    Note over U,B: IMDb defines the identifier; no Beam-to-IMDb API call occurs
+

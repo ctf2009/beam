@@ -1,0 +1,331 @@
+<p id="bkmrk-relationship-to-the-"><strong>Relationship to the single-episode flow:</strong> this is an extension of <a href="https://bookstack.example-tailnet.ts.net/link/468">Flow 2</a>. Stremio still requests one exact episode; the difference is selecting its file from a pack and potentially reusing verified pack information for later episodes. Single-episode torrents remain supported. The detailed pack cache examples below retain the earlier draft structure and must be reviewed against the updated movie/episode caches and agreed provider abstraction before implementation. Pack search policy and cross-episode indexing remain design work.</p><p class="callout info" id="bkmrk-cache-policy-update%3A"><strong>Cache policy update:</strong> agreed defaults are 1 hour for the private User Torrent Cache, 24 hours for shared Torrent Cache entries, 7 days for movie metadata, 24 hours for series metadata, 6 hours for non-empty indexer results and 5 minutes for successful empty indexer results. These are proposed series-flow settings; movie cache defaults are already deployed. The five-minute empty-result TTL is reserved and inactive because Prowlarr emptiness is unconfirmed. The one-hour link window requires testing. See <a href="https://bookstack.example-tailnet.ts.net/link/463">cache policy and key conventions</a>. This walkthrough still uses the earlier series cache structure; its full alignment with the revised movie flow remains pending.</p><p id="bkmrk-design-walkthrough-%E2%80%94"><strong>Design walkthrough — 3 — an episode from a season pack.</strong> Read this page from top to bottom for one Stremio request. Start with empty caches; the repeat-request section then shows what a hit changes.</p><p id="bkmrk-the-imdb-metadata-ca">The <code>IMDb Metadata Cache</code> exists today. For series, indexer/torrent-file/episode-lookup cache integration and Premiumize playback remain proposed. Movies already use the separate implemented title-keyed caches and playback pipeline. JSON cache examples are simplified stored entries, not requests to a cache or final database schemas. Unless marked observed, payloads are illustrative; omitted fields are not a full API contract. Credentials and playable URLs are placeholders.</p><p id="bkmrk-flow-overview"><a href="https://bookstack.example-tailnet.ts.net/link/466">Flow overview</a></p><h2 id="bkmrk-the-scenario">The scenario</h2><p id="bkmrk-the-user-selects-gam">The user selects Game of Thrones S01E02, The Kingsroad. This worked example follows four season-pack candidates, A–D, from one Prowlarr response to two final streams. All candidate hashes and provider payloads below are synthetic examples, not live observations. Stremio still requests one episode. The season query is deliberately selected for this walkthrough; when to run it automatically remains open. Real pack evidence is retained on the <a href="https://bookstack.example-tailnet.ts.net/link/465">matching reference page</a>.</p><h2 id="bkmrk-sequence%3A-first-requ">Sequence: first request, empty caches</h2><p id="bkmrk-"><a href="https://bookstack.example-tailnet.ts.net/uploads/images/gallery/2026-11/EvgZGTNDmCKhcLEj-sequence-season-pack.png" target="_blank"><img src="https://bookstack.example-tailnet.ts.net/uploads/images/gallery/2026-11/scaled-1680-/EvgZGTNDmCKhcLEj-sequence-season-pack.png" alt="Beam season-pack — consistent cache names"></a></p><p id="bkmrk-click-the-diagram-to">Click the diagram to open it at full size. Solid arrows are requests or cache writes; dashed arrows are responses. Yellow notes are processing inside Beam.</p><h2 id="bkmrk-1.-stremio-asks-beam">1. Stremio asks Beam</h2><pre id="bkmrk-get-%2Faddon%2Fbeam_api_"><code>GET /addon/BEAM_API_KEY/CONFIGURATION_ID/stream/series/tt0944947:1:2.json
+
+No request body.</code></pre><p id="bkmrk-beam-authenticates-t">Beam authenticates the key, loads the configuration and checks that it belongs to that user. The configuration selects Premiumize, its current credential and this user's preferences. <code>tt0944947:1:2</code> identifies the series (tt0944947), season 1 and episode 2. Beam holds this request until step 7.</p><p id="bkmrk-first-cache-check%3A-e"><strong>First cache check:</strong> <code>Episode Lookup Cache</code>, key <code>tt0944947:1:2</code>. It is empty, so continue to step 2. A usable verified reference would supply a known hash and exact file path; skip metadata and discovery and proceed to step 4.</p><h2 id="bkmrk-2.-metadata-cache-mi">2. Get the title from the <code>IMDb Metadata Cache</code></h2>
+
+
+<p id="bkmrk-beam-needs-the-serie">Beam needs the series title and requested episode details to search the indexer. It checks the <strong><code>IMDb Metadata Cache</code></strong>: the series parent and the specific episode. These are two local lookups, not two Cinemeta requests.</p>
+<ol id="bkmrk-look-up-the-series-p">
+<li><strong>Look up the series parent.</strong> Beam uses media type <code>series</code> and IMDb ID <code>tt0944947</code> as the key. This entry would contain the series title and shared metadata. In this first-request example, the cache returns no usable entry: <strong>MISS</strong>.</li>
+<li><strong>Look up the requested episode.</strong> Beam uses the full episode ID <code>tt0944947:1:2</code> as the key. This entry would contain the season, episode number and episode title. In this example, the cache again returns no usable entry: <strong>MISS</strong>.</li>
+</ol>
+<p id="bkmrk-beam-now-knows-the-r">Beam now knows the required metadata is missing. It makes <strong>one external HTTP request to Cinemeta</strong>, using the series IMDb ID without the season/episode suffix. That one response contains the series information and its episode list, so it can populate both kinds of cache entry.</p>
+<p id="bkmrk-request-%E2%80%94-beam-%E2%86%92-cin"><strong>Request — Beam → Cinemeta:</strong></p>
+<pre id="bkmrk-get-https%3A%2F%2Fv3-cinem"><code>GET https://v3-cinemeta.strem.io/meta/series/tt0944947.json</code></pre>
+<p id="bkmrk-response-%E2%80%94-illustrat"><strong>Response — illustrative excerpt:</strong></p>
+<pre id="bkmrk-%7B-%22meta%22%3A-%7B-%22id%22%3A-%22t"><code>{
+  "meta": {
+    "id": "tt0944947",
+    "type": "series",
+    "name": "Game of Thrones",
+    "videos": [
+      {
+        "id": "tt0944947:1:2",
+        "title": "The Kingsroad",
+        "season": 1,
+        "episode": 2
+      },
+      {
+        "id": "tt0944947:1:3",
+        "title": "Lord Snow",
+        "season": 1,
+        "episode": 3
+      }
+    ]
+  }
+}</code></pre>
+<p id="bkmrk-shared-cache-entries"><strong>Shared cache entries — simplified model views:</strong></p>
+<pre id="bkmrk-%5B-%7B-%22key%22%3A-%7B-%22type%22%3A"><code>[
+  {
+    "key": {
+      "type": "series",
+      "imdbId": "tt0944947"
+    },
+    "value": {
+      "title": "Game of Thrones",
+      "source": "cinemeta"
+    }
+  },
+  {
+    "key": {
+      "videoId": "tt0944947:1:2"
+    },
+    "value": {
+      "seriesImdbId": "tt0944947",
+      "season": 1,
+      "episode": 2,
+      "title": "The Kingsroad"
+    }
+  },
+  {
+    "key": {
+      "videoId": "tt0944947:1:3"
+    },
+    "value": {
+      "seriesImdbId": "tt0944947",
+      "season": 1,
+      "episode": 3,
+      "title": "Lord Snow"
+    }
+  }
+]</code></pre>
+<p id="bkmrk-store-the-slim-paren">Store the slim parent and all valid returned episodes separately. Beam now has the series title to search. Metadata entries contain no torrent hashes or playback links.</p>
+<p id="bkmrk-pass-the-result-stra"><strong>Pass the result straight to step 3:</strong> Beam now has “Game of Thrones”, season 1 and episode 2. While processing Cinemeta’s episode list, retain the requested episode as the other entries are written to cache. Do not write it and then look it up again just to continue the request. On a cache hit, pass on the records already read.</p><p id="bkmrk-if-both-parent-and-e">If both parent and episode are usable, skip Cinemeta. If either is missing or the parent is stale, refresh with one series request when retry policy allows. The full mixed-hit table is on the <a href="https://bookstack.example-tailnet.ts.net/link/463">cache policy reference</a>.</p><h2 id="bkmrk-3.-find-a-torrent-th">3. Prowlarr returns four candidates</h2><p id="bkmrk-use-the-title-detail">Use the title details retained from step 2 to search <code>Game of Thrones S01</code>. This walkthrough deliberately uses a season search; the automatic season-search policy remains undecided. Look in the <code>Indexer Cache</code> using <code>beam:indexer:prowlarr:series:game%20of%20thrones%20s01:5000:100</code>. A usable hit returns the whole saved candidate list and skips Prowlarr. Here it misses.</p><pre id="bkmrk-get-%2Fapi%2Fv1%2Fsearch%3Fq"><code>GET /api/v1/search?query=Game+of+Thrones+S01&amp;type=search&amp;categories=5000&amp;limit=100
+Host: configured Prowlarr instance
+X-Api-Key: [shared Prowlarr credential]
+
+No request body.</code></pre><p id="bkmrk-illustrative-respons"><strong>Illustrative response — four candidates, selected fields.</strong> A–D are reading labels, not fields supplied by Prowlarr. Each hash below is a synthetic 40-character example; none is a live test target. All four releases are assumed to pass identity and source checks. Hashes are normalised to lowercase.</p><pre id="bkmrk-%5B-%7B-%22title%22%3A-%22game.o"><code>[
+  {
+    "title": "Game.of.Thrones.S01.1080p.BluRay.x264-EXAMPLEA",
+    "size": 18000000000,
+    "indexerId": 2,
+    "infoHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+    "title": "Game.of.Thrones.S01.2160p.BluRay.x264-EXAMPLEB",
+    "size": 42000000000,
+    "indexerId": 2,
+    "infoHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  {
+    "title": "Game.of.Thrones.S01.1080p.BluRay.x264-EXAMPLEC",
+    "size": 35000000000,
+    "indexerId": 2,
+    "infoHash": "cccccccccccccccccccccccccccccccccccccccc"
+  },
+  {
+    "title": "Game.of.Thrones.S01.720p.BluRay.x264-EXAMPLED",
+    "size": 9000000000,
+    "indexerId": 2,
+    "infoHash": "dddddddddddddddddddddddddddddddddddddddd"
+  }
+]</code></pre><p id="bkmrk-indexer-cache-entry%3A"><strong><code>Indexer Cache</code> entry:</strong> save all four generic candidates under the exact query key, before applying this user's preferences or provider results.</p><pre id="bkmrk-%7B-%22key%22%3A-%22discovery%3A"><code>{
+  "key": "beam:indexer:prowlarr:series:game%20of%20thrones%20s01:5000:100",
+  "value": {
+    "candidates": [
+      {
+        "torrentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "releaseTitle": "Game.of.Thrones.S01.1080p.BluRay.x264-EXAMPLEA",
+        "packageSizeBytes": 18000000000,
+        "indexerId": 2
+      },
+      {
+        "torrentHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "releaseTitle": "Game.of.Thrones.S01.2160p.BluRay.x264-EXAMPLEB",
+        "packageSizeBytes": 42000000000,
+        "indexerId": 2
+      },
+      {
+        "torrentHash": "cccccccccccccccccccccccccccccccccccccccc",
+        "releaseTitle": "Game.of.Thrones.S01.1080p.BluRay.x264-EXAMPLEC",
+        "packageSizeBytes": 35000000000,
+        "indexerId": 2
+      },
+      {
+        "torrentHash": "dddddddddddddddddddddddddddddddddddddddd",
+        "releaseTitle": "Game.of.Thrones.S01.720p.BluRay.x264-EXAMPLED",
+        "packageSizeBytes": 9000000000,
+        "indexerId": 2
+      }
+    ]
+  }
+}</code></pre><p id="bkmrk-one-search-can-produ">One search can produce several torrents for the same title. Different hashes identify different torrent contents. A package size is not automatically the size of the selected video. Credentials and credential-bearing upstream URLs are not cached.</p><h2 id="bkmrk-4.-ask-premiumize-wh">4. Check all four hashes in one Premiumize call</h2><p id="bkmrk-load-the-credential-">Load the credential from the current user’s configuration. Submit A, B, C and D in that order. The form is shown decoded; the HTTP client encodes it. Repeated <code>items[]</code> fields belong to one request.</p><pre id="bkmrk-post-https%3A%2F%2Fwww.pre"><code>POST https://www.premiumize.me/api/cache/check
+Authorization: Bearer [current user's Premiumize credential]
+Content-Type: application/x-www-form-urlencoded
+
+items[]=magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&amp;
+items[]=magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb&amp;
+items[]=magnet:?xt=urn:btih:cccccccccccccccccccccccccccccccccccccccc&amp;
+items[]=magnet:?xt=urn:btih:dddddddddddddddddddddddddddddddddddddddd</code></pre><p id="bkmrk-illustrative-respons-1"><strong>Illustrative response — relevant fields:</strong></p><pre id="bkmrk-%7B-%22status%22%3A-%22success"><code>{
+  "status": "success",
+  "response": [
+    true,
+    false,
+    true,
+    true
+  ]
+}</code></pre><table id="bkmrk-array-positioncandid"><tbody><tr><th>Array position</th><th>Candidate</th><th>Cached?</th><th>Next action</th></tr><tr><td>0 (1st item)</td><td>A — 1080p</td><td>true</td><td>Resolve this hash</td></tr><tr><td>1 (2nd item)</td><td>B — 2160p</td><td>false</td><td>Skip; no directdl request</td></tr><tr><td>2 (3rd item)</td><td>C — 1080p</td><td>true</td><td>Resolve this hash</td></tr><tr><td>3 (4th item)</td><td>D — 720p</td><td>true</td><td>Resolve this hash</td></tr></tbody></table><p id="bkmrk-the-booleans-corresp">The booleans correspond to the submitted order, not a quality order. Do not reorder the hashes before associating the answers. A malformed, missing or failed answer is unknown, never cached=true. No availability cache entry is written in this flow.</p><h2 id="bkmrk-5.-obtain-files-and-">5. Resolve the three cached candidates</h2><p id="bkmrk-for-a%2C-c-and-d%2C-read">For A, C and D, read <code>Torrent Cache</code> using that candidate’s full hash. All three miss here. A hit gives paths and sizes but no playable URL. Each cached candidate needs its own <code>directdl</code> call using the current user’s credential. There is no four-hash directdl batch in this example.</p><h3 id="bkmrk-candidate-a-%E2%80%94-1080p">Candidate A — 1080p</h3><pre id="bkmrk-post-https%3A%2F%2Fwww.pre-1"><code>POST https://www.premiumize.me/api/transfer/directdl
+Authorization: Bearer [current user's Premiumize credential]
+Content-Type: application/x-www-form-urlencoded
+
+src=magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</code></pre><p id="bkmrk-illustrative-respons-2"><strong>Illustrative response — two of ten files shown:</strong></p><pre id="bkmrk-%7B-%22status%22%3A-%22success-1"><code>{
+  "status": "success",
+  "content": [
+    {
+      "path": "Game.of.Thrones.S01.1080p.BluRay.x264-EXAMPLEA/Game.of.Thrones.S01E02.The.Kingsroad.mkv",
+      "size": 1800000000,
+      "link": "[fresh A episode 2 URL]"
+    },
+    {
+      "path": "Game.of.Thrones.S01.1080p.BluRay.x264-EXAMPLEA/Game.of.Thrones.S01E03.Lord.Snow.mkv",
+      "size": 1800000000,
+      "link": "[fresh A episode 3 URL]"
+    }
+  ]
+}</code></pre><p id="bkmrk-torrent-files-entry-"><strong><code>Torrent Cache</code> entry — excerpt; retain all ten paths and sizes:</strong></p><pre id="bkmrk-%7B-%22key%22%3A-%7B-%22torrenth"><code>{
+  "key": {
+    "torrentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "value": {
+    "files": [
+      {
+        "path": "Game.of.Thrones.S01.1080p.BluRay.x264-EXAMPLEA/Game.of.Thrones.S01E02.The.Kingsroad.mkv",
+        "sizeBytes": 1800000000
+      },
+      {
+        "path": "Game.of.Thrones.S01.1080p.BluRay.x264-EXAMPLEA/Game.of.Thrones.S01E03.Lord.Snow.mkv",
+        "sizeBytes": 1800000000
+      }
+    ]
+  }
+}</code></pre><h3 id="bkmrk-candidate-c-%E2%80%94-1080p">Candidate C — 1080p</h3><pre id="bkmrk-post-https%3A%2F%2Fwww.pre-2"><code>POST https://www.premiumize.me/api/transfer/directdl
+Authorization: Bearer [current user's Premiumize credential]
+Content-Type: application/x-www-form-urlencoded
+
+src=magnet:?xt=urn:btih:cccccccccccccccccccccccccccccccccccccccc</code></pre><p id="bkmrk-illustrative-respons-3"><strong>Illustrative response — two of ten files shown:</strong></p><pre id="bkmrk-%7B-%22status%22%3A-%22success-2"><code>{
+  "status": "success",
+  "content": [
+    {
+      "path": "Game.of.Thrones.S01.1080p.BluRay.x264-EXAMPLEC/Game.of.Thrones.S01E02.The.Kingsroad.mkv",
+      "size": 3500000000,
+      "link": "[fresh C episode 2 URL]"
+    },
+    {
+      "path": "Game.of.Thrones.S01.1080p.BluRay.x264-EXAMPLEC/Game.of.Thrones.S01E03.Lord.Snow.mkv",
+      "size": 3500000000,
+      "link": "[fresh C episode 3 URL]"
+    }
+  ]
+}</code></pre><p id="bkmrk-torrent-files-entry--1"><strong><code>Torrent Cache</code> entry — excerpt; retain all ten paths and sizes:</strong></p><pre id="bkmrk-%7B-%22key%22%3A-%7B-%22torrenth-1"><code>{
+  "key": {
+    "torrentHash": "cccccccccccccccccccccccccccccccccccccccc"
+  },
+  "value": {
+    "files": [
+      {
+        "path": "Game.of.Thrones.S01.1080p.BluRay.x264-EXAMPLEC/Game.of.Thrones.S01E02.The.Kingsroad.mkv",
+        "sizeBytes": 3500000000
+      },
+      {
+        "path": "Game.of.Thrones.S01.1080p.BluRay.x264-EXAMPLEC/Game.of.Thrones.S01E03.Lord.Snow.mkv",
+        "sizeBytes": 3500000000
+      }
+    ]
+  }
+}</code></pre><h3 id="bkmrk-candidate-d-%E2%80%94-720p">Candidate D — 720p</h3><pre id="bkmrk-post-https%3A%2F%2Fwww.pre-3"><code>POST https://www.premiumize.me/api/transfer/directdl
+Authorization: Bearer [current user's Premiumize credential]
+Content-Type: application/x-www-form-urlencoded
+
+src=magnet:?xt=urn:btih:dddddddddddddddddddddddddddddddddddddddd</code></pre><p id="bkmrk-illustrative-respons-4"><strong>Illustrative response — two of ten files shown:</strong></p><pre id="bkmrk-%7B-%22status%22%3A-%22success-3"><code>{
+  "status": "success",
+  "content": [
+    {
+      "path": "Game.of.Thrones.S01.720p.BluRay.x264-EXAMPLED/Game.of.Thrones.S01E02.The.Kingsroad.mkv",
+      "size": 900000000,
+      "link": "[fresh D episode 2 URL]"
+    },
+    {
+      "path": "Game.of.Thrones.S01.720p.BluRay.x264-EXAMPLED/Game.of.Thrones.S01E03.Lord.Snow.mkv",
+      "size": 900000000,
+      "link": "[fresh D episode 3 URL]"
+    }
+  ]
+}</code></pre><p id="bkmrk-torrent-files-entry--2"><strong><code>Torrent Cache</code> entry — excerpt; retain all ten paths and sizes:</strong></p><pre id="bkmrk-%7B-%22key%22%3A-%7B-%22torrenth-2"><code>{
+  "key": {
+    "torrentHash": "dddddddddddddddddddddddddddddddddddddddd"
+  },
+  "value": {
+    "files": [
+      {
+        "path": "Game.of.Thrones.S01.720p.BluRay.x264-EXAMPLED/Game.of.Thrones.S01E02.The.Kingsroad.mkv",
+        "sizeBytes": 900000000
+      },
+      {
+        "path": "Game.of.Thrones.S01.720p.BluRay.x264-EXAMPLED/Game.of.Thrones.S01E03.Lord.Snow.mkv",
+        "sizeBytes": 900000000
+      }
+    ]
+  }
+}</code></pre><p id="bkmrk-call-count%3A-one-prow"><strong>Call count:</strong> one Prowlarr search, one batched cache/check and three separate directdl calls. B is uncached and is never resolved. Keep returned links only in this request; save no links or credentials in shared caches. Match a fresh link to an exact validated path, never an array position. Revalidate changed listings and affected references.</p><h2 id="bkmrk-6.-validate-the-sele">6. Validate files, then apply preferences</h2><p id="bkmrk-for-each-resolved-ca">For each resolved candidate, validate the series association and exact S01E02 file. A pack label or array length alone is not sufficient. Reject ambiguous, conflicting and combined-episode matches; see the <a href="https://bookstack.example-tailnet.ts.net/link/465">matching rules</a>. In this illustrative example A, C and D each contain a valid requested file.</p><p id="bkmrk-episode-lookup-entry"><strong><code>Episode Lookup Cache</code> entry:</strong> one episode key can reference several verified torrents. Store A, C and D; C is valid content even though this user's size preference will exclude it.</p><pre id="bkmrk-%7B-%22key%22%3A-%7B-%22videoid%22"><code>{
+  "key": {
+    "videoId": "tt0944947:1:2"
+  },
+  "value": {
+    "matches": [
+      {
+        "torrentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "path": "Game.of.Thrones.S01.1080p.BluRay.x264-EXAMPLEA/Game.of.Thrones.S01E02.The.Kingsroad.mkv",
+        "releaseTitle": "Game.of.Thrones.S01.1080p.BluRay.x264-EXAMPLEA",
+        "source": "BluRay",
+        "resolution": "1080p",
+        "seriesTitle": "Game of Thrones",
+        "episodeTitle": "The Kingsroad"
+      },
+      {
+        "torrentHash": "cccccccccccccccccccccccccccccccccccccccc",
+        "path": "Game.of.Thrones.S01.1080p.BluRay.x264-EXAMPLEC/Game.of.Thrones.S01E02.The.Kingsroad.mkv",
+        "releaseTitle": "Game.of.Thrones.S01.1080p.BluRay.x264-EXAMPLEC",
+        "source": "BluRay",
+        "resolution": "1080p",
+        "seriesTitle": "Game of Thrones",
+        "episodeTitle": "The Kingsroad"
+      },
+      {
+        "torrentHash": "dddddddddddddddddddddddddddddddddddddddd",
+        "path": "Game.of.Thrones.S01.720p.BluRay.x264-EXAMPLED/Game.of.Thrones.S01E02.The.Kingsroad.mkv",
+        "releaseTitle": "Game.of.Thrones.S01.720p.BluRay.x264-EXAMPLED",
+        "source": "BluRay",
+        "resolution": "720p",
+        "seriesTitle": "Game of Thrones",
+        "episodeTitle": "The Kingsroad"
+      }
+    ]
+  }
+}</code></pre><p id="bkmrk-validate-other-pack-">Validate other pack files independently. The proposed cross-episode indexing can also populate this S01E03 entry; all three example packs contain a valid episode 3. Full file lists remain stored once per hash.</p><pre id="bkmrk-%7B-%22key%22%3A-%7B-%22videoid%22-1"><code>{
+  "key": {
+    "videoId": "tt0944947:1:3"
+  },
+  "value": {
+    "matches": [
+      {
+        "torrentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "path": "Game.of.Thrones.S01.1080p.BluRay.x264-EXAMPLEA/Game.of.Thrones.S01E03.Lord.Snow.mkv",
+        "releaseTitle": "Game.of.Thrones.S01.1080p.BluRay.x264-EXAMPLEA",
+        "source": "BluRay",
+        "resolution": "1080p",
+        "seriesTitle": "Game of Thrones",
+        "episodeTitle": "Lord Snow"
+      },
+      {
+        "torrentHash": "cccccccccccccccccccccccccccccccccccccccc",
+        "path": "Game.of.Thrones.S01.1080p.BluRay.x264-EXAMPLEC/Game.of.Thrones.S01E03.Lord.Snow.mkv",
+        "releaseTitle": "Game.of.Thrones.S01.1080p.BluRay.x264-EXAMPLEC",
+        "source": "BluRay",
+        "resolution": "1080p",
+        "seriesTitle": "Game of Thrones",
+        "episodeTitle": "Lord Snow"
+      },
+      {
+        "torrentHash": "dddddddddddddddddddddddddddddddddddddddd",
+        "path": "Game.of.Thrones.S01.720p.BluRay.x264-EXAMPLED/Game.of.Thrones.S01E03.Lord.Snow.mkv",
+        "releaseTitle": "Game.of.Thrones.S01.720p.BluRay.x264-EXAMPLED",
+        "source": "BluRay",
+        "resolution": "720p",
+        "seriesTitle": "Game of Thrones",
+        "episodeTitle": "Lord Snow"
+      }
+    ]
+  }
+}</code></pre><p id="bkmrk-cross-episode-indexi">Cross-episode indexing remains proposed; the existing selector handles one target at a time.</p><p id="bkmrk-example-configuratio"><strong>Example configuration:</strong> maximum individual file size 2 GB (2,000,000,000 bytes); exclude CAM and telesync; allow 2160p, 1080p and 720p; return at most one stream per resolution. These are example preferences, not defaults.</p><table id="bkmrk-candidateresolutions"><tbody><tr><th>Candidate</th><th>Resolution</th><th>Selected file</th><th>Outcome</th></tr><tr><td>A</td><td>1080p</td><td>1.80 GB</td><td>Keep: cached, correct file, within limit</td></tr><tr><td>B</td><td>2160p</td><td>Not resolved</td><td>Reject: not cached at Premiumize</td></tr><tr><td>C</td><td>1080p</td><td>3.50 GB</td><td>Reject for this request: exceeds 2 GB</td></tr><tr><td>D</td><td>720p</td><td>0.90 GB</td><td>Keep: cached, correct file, within limit</td></tr></tbody></table><p id="bkmrk-a%27s-18-gb-season-pac">A's 18 GB season pack passes because the selected episode is only 1.80 GB. C's selected episode is 3.50 GB and fails; its pack total is not the test. All four sources in this example are BluRay, so the source exclusion removes none. A known excluded source can be rejected before provider work. File-size filtering here uses the selected file from directdl, not Prowlarr's package size. Shared content entries remain available to users with different limits.</p><h2 id="bkmrk-7.-return-the-reques">7. Return two streams to Stremio</h2><p id="bkmrk-after-validation%2C-fi">After validation, filtering and deduplication, A and D remain. Apply ranking within each resolution, then the per-resolution cap. With one eligible 1080p result and one eligible 720p result, both are returned. The cap is not one stream overall. If two eligible 1080p results remained, the configured cap of one would retain only the higher-ranked one; the ranking policy is still open.</p><pre id="bkmrk-%7B-%22streams%22%3A-%5B-%7B-%22na"><code>{
+  "streams": [
+    {
+      "name": "Beam · 1080p",
+      "description": "Game of Thrones · S01E02\nThe Kingsroad\nBluRay · 1.80 GB",
+      "url": "[fresh A episode 2 URL]"
+    },
+    {
+      "name": "Beam · 720p",
+      "description": "Game of Thrones · S01E02\nThe Kingsroad\nBluRay · 0.90 GB",
+      "url": "[fresh D episode 2 URL]"
+    }
+  ]
+}</code></pre><p id="bkmrk-the-response-contain">The response contains the current user's fresh links for A and D. B and C produce no stream. No final response or playable URL is stored in a shared cache. If no candidates survive, return <code>{"streams":[]}</code>.</p><h2 id="bkmrk-repeat-request%3A-what">Repeat request: what hits change</h2><p id="bkmrk-for-s01e03%2C-beam-rea">For S01E03, Beam reads <code>Episode Lookup Cache</code> using <code>tt0944947:1:3</code>. The verified entry supplies A, C and D with their hashes and exact paths. Read <code>Torrent Cache</code> for each hash. Recheck availability using the current user's credentials and apply current preferences again. Beam can skip Cinemeta and Prowlarr and go to step 4, even if metadata has been evicted.</p><p id="bkmrk-a-different-user-can">A different user can reuse the S01E03 reference written while processing this pack. Premiumize calls still use that user's current credentials; fresh links and preferences are never copied from the earlier user's response.</p><p id="bkmrk-if-the-episode-refer">If the episode reference is missing or unusable, use the metadata/discovery path. A usable metadata hit skips only Cinemeta; an <code>Indexer Cache</code> hit skips only Prowlarr. A missing file listing can be repopulated from directdl using a known hash. Cache freshness and references must be checked, not just whether a row exists.</p><h2 id="bkmrk-boundaries-still-to-">Boundaries still to resolve</h2><p id="bkmrk-the-observed-cached-">The observed cached-provider path works in a standalone pack probe. The race where content disappears between cache/check and directdl remains unverified; it remains an open provider-contract verification item. Movie playback is implemented with positive cache checks and no uncached-transfer fallback; this page does not claim season-pack playback is implemented. Never fall back to transfer/create or an uncached download. Starting TTLs are agreed in the cache policy reference. New cache capacity limits, invalidation, series cache structure and fallback budgets remain design work.</p><p id="bkmrk-back-to-flow-overvie"><a href="https://bookstack.example-tailnet.ts.net/link/466">Back to flow overview</a> · <a href="https://bookstack.example-tailnet.ts.net/link/463">Cache policy and technical details</a></p>

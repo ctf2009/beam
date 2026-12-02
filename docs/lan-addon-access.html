@@ -1,0 +1,106 @@
+<h2>Current status: LAN HTTP experiment removed</h2>
+<p>On 1 December 2026, the example-host LAN addon Nginx container and published port were removed. Active Compose configuration is <code>compose.yaml</code> only. LAN addon flags default off, hiding the separate LAN installation URL. Tailscale HTTPS returned HTTP 200 after recreation and its Serve mapping remains intact; LAN port 8080 no longer accepts connections. Existing app image, data/key volumes and Prowlarr were preserved. Dormant source overlay/tests remain for reference; the standalone HTTP-only development option is unchanged. Historical LAN deployment evidence below is not current enablement.</p>
+<h2>Stremio: localhost versus home network</h2>
+<p>Plain HTTP is suitable for localhost/127.0.0.1 development on the same device as Stremio. Across the home network, use HTTPS with a certificate trusted by the client and valid for its hostname. Self-signed certificates are not a dependable Stremio solution. Meshnet and LAN addressing do not remove this requirement.</p>
+<p>Beam may use HTTP internally behind an HTTPS reverse proxy. Trusted HTTPS does not require public access to Beam: clients need DNS resolution and access to the private HTTPS endpoint. The HTTP opt-in changes Beam, not Stremio's restrictions.</p>
+<p>On 1 December 2026, the LAN manifest returned HTTP 200 with valid JSON and CORS headers from the laptop, but Windows Stremio failed to fetch that same HTTP URL. Scripted success did not prove client installation. Trusted LAN HTTPS for TVs remains to be configured and tested. <a href="https://github.com/Stremio/stremio-features/issues/687">Stremio maintainer explanation</a>.</p>
+<p>Deployed on example-host LXC 123 on 1 December 2026. Secure management remains enabled. LAN addon HTTP is <strong>off by default</strong> and previously enabled on this home test instance.</p>
+<h2>Experimental HTTP endpoint — not a TV setup guide</h2>
+<p>Sign into https://beam.example-tailnet.ts.net from a device with Tailscale. Refresh the page, open a configuration and choose Get installation URL. The new Home network / HTTP section provides Copy LAN URL. This is an experimental HTTP endpoint, not a working LAN Stremio installation route. Use trusted HTTPS across the LAN.</p>
+<p>The configured LAN origin is http://192.168.1.10:8080. The root of this address deliberately returns 404: it is not a second management UI. Each installation URL still contains the user's Beam key and configuration ID.</p>
+<p>The normal HTTPS installation URL remains available. Existing HTTPS installations are not automatically rewritten to HTTP. TVs without Tailscale require a reachable trusted HTTPS endpoint. Scripted HTTP checks passed, but LAN HTTP installation failed in Windows Stremio.</p>
+<p>No Avahi or DNS change was needed for IP-based access. The guest currently obtains this IP by DHCP. Reserve 192.168.1.10 for guest MAC BC:24:11:4C:45:96 on the router before relying on it long term; a DHCP reservation has not been configured by this task. If the IP changes, update the binding and LAN origin and obtain new installation URLs.</p>
+<h2>Two separate entry points</h2>
+<pre><code class="language-text">Diagnostic HTTP client on home LAN
+  -&gt; HTTP 192.168.1.10:8080
+  -&gt; addon-only proxy
+  -&gt; Beam manifest / stream controller
+  -&gt; existing API-key and ownership checks
+
+Management device on Tailscale
+  -&gt; HTTPS beam.example-tailnet.ts.net
+  -&gt; Tailscale Serve
+  -&gt; Beam UI / authenticated management API
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Control</th>
+<th>Management HTTPS</th>
+<th>LAN addon HTTP</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Password/MFA login</td>
+<td>Required</td>
+<td>Not exposed</td>
+</tr>
+<tr>
+<td>Session cookies</td>
+<td>Secure, HttpOnly, SameSite=Lax</td>
+<td>Not forwarded or returned</td>
+</tr>
+<tr>
+<td>CSRF and origin validation</td>
+<td>Unchanged</td>
+<td>Only addon reads allowed</td>
+</tr>
+<tr>
+<td>Beam API key and configuration ownership</td>
+<td>Required for addon calls</td>
+<td>Required for addon calls</td>
+</tr>
+<tr>
+<td>Encryption at rest</td>
+<td>Unchanged</td>
+<td>Unchanged</td>
+</tr>
+<tr>
+<td>Transport encryption</td>
+<td>HTTPS</td>
+<td>None between TV and Beam</td>
+</tr>
+<tr>
+<td>UI, admin, metrics and configuration routes</td>
+<td>Existing permissions</td>
+<td>Blocked</td>
+</tr>
+</tbody>
+</table>
+<p>The Beam key and returned playback URLs travel unencrypted on the LAN. This is the explicitly accepted home-test trade-off. Provider credentials remain server-side; no uncached download fallback is introduced.</p>
+<h2>Configuration and default behaviour</h2>
+<p>Application settings:
+- BEAM_LAN_ADDON_ENABLED defaults to false.
+- BEAM_LAN_ADDON_URL defaults to empty. When enabled it must be an HTTP origin, with no userinfo, query, fragment or path.
+- BEAM_PUBLIC_URL remains the HTTPS management URL. Secure cookies and CSRF settings are not changed.</p>
+<p>The normal compose.example-host.yaml exposes no LAN addon listener. compose.lan-addon.yaml is an opt-in overlay: it enables the application flag, publishes guest-IP port 8080 to an addon proxy on port 8081, and starts a small Nginx container in the Tailscale network namespace. Beam itself remains bound to loopback port 8080 inside that namespace.</p>
+<p>On the example-host, /opt/beam/.env selects:</p>
+<pre><code class="language-text">BEAM_LAN_ADDRESS=192.168.1.10
+COMPOSE_FILE=compose.yaml:compose.lan-addon.yaml
+</code></pre>
+<p>The proxy accepts only manifest and movie/series stream path shapes, with GET/HEAD/OPTIONS methods. All other routes return 404; mutation methods return 405. It strips incoming headers, including cookies, forwarding and rewrite headers, and adds a fixed internal LAN marker. Beam independently refuses marked requests when LAN mode is disabled or the request is outside the addon-read allowlist. Normal key authentication still applies. The proxy hides Set-Cookie and HSTS on HTTP responses.</p>
+<p>Access and request-error logs are disabled on this proxy because addon paths contain credentials. No router port forwarding or public exposure was added. The listener binds only the configured guest IPv4 address. Proxy configuration: deploy/lan-addon-nginx.conf. <a href="https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_pass_request_headers">Nginx header forwarding reference</a>.</p>
+<h2>Installation response example</h2>
+<p>Authenticated HTTPS request:</p>
+<pre><code class="language-http">GET /api/configurations/CONFIGURATION_ID/installation
+</code></pre>
+<p>Illustrative response; all key/ID values are placeholders:</p>
+<pre><code class="language-json">{
+  &quot;manifestUrl&quot;: &quot;https://beam.example-tailnet.ts.net/addon/BEAM_KEY/CONFIGURATION_ID/manifest.json&quot;,
+  &quot;installUrl&quot;: &quot;stremio://beam.example-tailnet.ts.net/addon/BEAM_KEY/CONFIGURATION_ID/manifest.json&quot;,
+  &quot;lanManifestUrl&quot;: &quot;http://192.168.1.10:8080/addon/BEAM_KEY/CONFIGURATION_ID/manifest.json&quot;
+}
+</code></pre>
+<p>lanManifestUrl is omitted when disabled. The UI offers copy/paste for the full HTTP URL; it does not silently convert HTTP into a stremio:// link with ambiguous transport handling. API-key rotation invalidates both variants immediately.</p>
+<h2>Verification and recovery</h2>
+<p>86 backend tests passed, one optional live test skipped; TypeScript/Vite and JVM build passed. Default-off and enabled-path tests run through Spring security. The deployed Nginx configuration passed its validation.</p>
+<p>Live LAN checks: valid manifest 200 with CORS wildcard; invalid key 401; wrong configuration 404; POST 405; UI/login/CSRF/admin/metrics/error routes 404. Forwarding-header spoofing and seven encoded/traversal path variants could not reach management routes. No LAN response set a session cookie. Musk returned four cached streams and a media-range request returned 206. HTTPS session remained 200 with Secure/HttpOnly/SameSite=Lax cookies.</p>
+<p>Deployed jar: 5e50806b7bbbcdc8fe1a8f7f455a71699288fc58359e9c87df04568341c6ff42.
+Rollback image on the example-host: beam-app:before-lan-addon-20261201.
+Pre-change database: /opt/beam/backups/before-lan-addon-20261201/beam.db.
+No database migration or credential changes were required. Prowlarr remained running; app/Tailscale were recreated to add the listener. Laptop copies remain stopped.</p>
+<p>To disable LAN permanently, set COMPOSE_FILE=compose.yaml in /opt/beam/.env, then run from /opt/beam:</p>
+<pre><code class="language-sh">docker compose -f compose.yaml up -d --pull never --remove-orphans
+</code></pre>
+<p>This removes the optional proxy, removes the published LAN port and returns the application flag to false. HTTPS remains the supported entry point. The Tailscale/app recreation causes a brief interruption. Never start the old laptop identity while the home instance is running.</p>

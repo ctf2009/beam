@@ -1,0 +1,13 @@
+sequenceDiagram
+    actor A as Admin
+    participant UI as Beam UI
+    participant S as Beam service
+    participant DB as Account store
+    A->>UI: Create user (after login and MFA)
+    UI->>S: POST /api/admin/users + CSRF
+    S->>S: Require admin and recent reauthentication
+    S->>DB: Transaction: user + password hash + Beam key + audit
+    DB-->>S: Commit
+    S-->>UI: 201 + temporary password (shown once)
+    A-->>A: Give credentials to user privately
+    Note over S,DB: Beam key exists but is unusable until onboarding completes

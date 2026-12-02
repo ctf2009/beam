@@ -1,0 +1,17 @@
+sequenceDiagram
+    actor O as Server operator
+    participant CLI as Local Beam command
+    participant DB as Account store
+    participant S as Running Beam service
+    actor A as Admin
+    O->>CLI: beam admin reset-mfa (proposed syntax)
+    CLI->>DB: Transaction: clear MFA, bump auth epoch, audit
+    DB-->>CLI: Commit
+    CLI-->>O: Reset complete; enrolment required
+    A->>S: Attempt with an old browser session
+    S->>DB: Compare session epoch with account epoch
+    S-->>A: 401; session revoked
+    A->>S: Log in with existing password
+    S-->>A: Restricted session; ENROL_MFA
+    A->>S: Enrol and confirm new authenticator
+    S-->>A: New full admin session

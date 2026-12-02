@@ -1,0 +1,14 @@
+sequenceDiagram
+    actor U as User
+    participant S as Stremio
+    participant C as Catalog / metadata
+    participant B as Beam
+    U->>S: Select a series card
+    S->>C: meta/series/tt0944947.json
+    C-->>S: Series details and episode video IDs
+    U->>S: Select season 1, episode 2
+    S->>B: stream/series/tt0944947:1:2.json
+    Note over S,B: Beam validates its key and configuration ownership
+    B-->>S: Iteration 1: streams = []
+    Note over U,B: Request carries a video ID, not the full metadata payload
+
