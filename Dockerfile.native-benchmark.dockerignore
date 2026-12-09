@@ -1,0 +1,6 @@
+**
+!build/
+!build/libs/
+!build/libs/beam-0.1.0.jar
+!scripts/
+!scripts/benchmark-startup.py

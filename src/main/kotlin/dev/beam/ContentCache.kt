@@ -24,17 +24,23 @@ class ContentCache(private val store: Store, private val secrets: Secrets) {
             mapper.readValue(if(privateValue) secrets.decrypt(payload, "cache:$key") else payload, type)
         }.getOrNull() // An unreadable entry is a miss, never a reason to expose encrypted material.
     }
-    fun put(key: String, value: Any, ttlSeconds: Long, version: String = "1", privateValue: Boolean = false,
-        now: Long = System.currentTimeMillis()) {
+    @Synchronized fun put(key: String, value: Any, ttlSeconds: Long, version: String = "1", privateValue: Boolean = false,
+        now: Long = System.currentTimeMillis()):Boolean {
         require(ttlSeconds in 1..31536000)
         val json = mapper.writeValueAsString(value)
-        if(json.toByteArray().size > 4*1024*1024) return
+        if(json.toByteArray().size > 4*1024*1024) return false
         val payload = if(privateValue) secrets.encrypt(json,"cache:$key") else json
         store.jdbc.update("""INSERT INTO content_cache VALUES(?,?,?,?,?) ON CONFLICT(cache_key)
             DO UPDATE SET payload=excluded.payload,expires_at=excluded.expires_at,
             private_value=excluded.private_value,version=excluded.version""",
             key,payload,now+ttlSeconds*1000,if(privateValue) 1 else 0,version)
+        return true
     }
+    /** Preserve a fresh value populated by a concurrent request or another episode's pack. */
+    @Synchronized fun <T:Any> putIfAbsent(key:String,value:T,type:Class<T>,ttlSeconds:Long,version:String,privateValue:Boolean=false):Boolean {
+        return get(key,type,version,privateValue)==null && put(key,value,ttlSeconds,version,privateValue)
+    }
+    fun remove(key:String) { store.jdbc.update("DELETE FROM content_cache WHERE cache_key=?",key) }
     @Scheduled(fixedDelay = 300000)
     fun cleanup() { cleanupAt(System.currentTimeMillis()) }
     internal fun cleanupAt(now: Long) = store.jdbc.update("DELETE FROM content_cache WHERE cache_key IN (SELECT cache_key FROM content_cache WHERE expires_at<=? ORDER BY expires_at LIMIT 500)",now)

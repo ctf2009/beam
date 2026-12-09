@@ -24,15 +24,15 @@ data class LoginRequest(val username:String,val password:String)
 data class CodeRequest(val code:String)
 data class PasswordRequest(val newPassword:String)
 data class ConfirmRequest(val enrolmentId:String,val code:String)
-data class ReauthRequest(val password:String,val code:String)
+data class ReauthRequest(val password:String,val code:String="")
 
 @RestController
-class AuthController(val accounts:Accounts,val limits:AttemptLimits,private val transport:TransportPolicy){
+class AuthController(val accounts:Accounts,val limits:AttemptLimits,private val transport:TransportPolicy,private val mfaPolicy:MfaPolicy){
     private val store get()=accounts.store
     fun state(req:HttpServletRequest):LoginState=(req.getSession(false)?.getAttribute("login") as? LoginState)?:reject(401,"AUTHENTICATION_REQUIRED")
     fun account(req:HttpServletRequest,role:String?=null,recent:Boolean=false):Account {
         val s=state(req);val a=store.account(s.id)?:reject(401,"SESSION_EXPIRED")
-        if(s.stage!="AUTHENTICATED" || a.epoch!=s.epoch || a.changePassword || a.mfaSecret==null)reject(403,"ACCESS_DENIED")
+        if(s.stage!="AUTHENTICATED" || a.epoch!=s.epoch || a.changePassword || !mfaPolicy.permitsSession(a,s))reject(403,"ACCESS_DENIED")
         if(role!=null && a.role!=role)reject(403,"ACCESS_DENIED")
         if(recent && System.currentTimeMillis()-s.authenticatedAt>300000)reject(403,"REAUTHENTICATION_REQUIRED")
         return a
@@ -49,9 +49,9 @@ class AuthController(val accounts:Accounts,val limits:AttemptLimits,private val 
     private fun advance(s:LoginState,a:Account,req:HttpServletRequest,res:HttpServletResponse):Map<String,Any>{
         s.epoch=a.epoch
         s.stage=when{
-            a.mfaSecret!=null && !s.verifiedMfa->"VERIFY_MFA"
+            mfaPolicy.required(a) && a.mfaSecret!=null && !s.verifiedMfa->"VERIFY_MFA"
             a.changePassword->"CHANGE_PASSWORD"
-            a.mfaSecret==null->"ENROL_MFA"
+            mfaPolicy.required(a) && a.mfaSecret==null->"ENROL_MFA"
             else->"AUTHENTICATED"
         }
         if(s.stage=="AUTHENTICATED"){s.authenticatedAt=System.currentTimeMillis();renew(req,res)}
@@ -61,7 +61,7 @@ class AuthController(val accounts:Accounts,val limits:AttemptLimits,private val 
         val s=req.getSession(false)?.getAttribute("login") as? LoginState
         if(s==null)return mapOf("authenticated" to false,"stage" to "ANONYMOUS")
         val a=store.account(s.id)?:reject(401,"SESSION_EXPIRED")
-        return if(s.stage=="AUTHENTICATED")mapOf("authenticated" to true,"stage" to s.stage,"account" to mapOf("id" to a.id,"username" to a.username,"role" to a.role))
+        return if(s.stage=="AUTHENTICATED")mapOf("authenticated" to true,"stage" to s.stage,"account" to mapOf("id" to a.id,"username" to a.username,"role" to a.role,"mfaRequired" to mfaPolicy.required(a)))
         else mapOf("authenticated" to false,"stage" to s.stage,"challengeExpiresInSeconds" to ((s.started+600000-System.currentTimeMillis())/1000).coerceAtLeast(0))
     }
     @GetMapping("/api/auth/session")
@@ -124,7 +124,8 @@ class AuthController(val accounts:Accounts,val limits:AttemptLimits,private val 
     fun reauth(@RequestBody b:ReauthRequest,req:HttpServletRequest,res:HttpServletResponse):Map<String,Any>{
         val a=account(req)
         limits.check("reauth:"+a.id,5)
-        accounts.passwordLogin(a.username,b.password);accounts.verifyTotp(a,b.code)
+        accounts.passwordLogin(a.username,b.password)
+        if(mfaPolicy.required(a)){accounts.verifyTotp(a,b.code);state(req).verifiedMfa=true}
         state(req).authenticatedAt=System.currentTimeMillis();renew(req,res)
         return status(req)
     }

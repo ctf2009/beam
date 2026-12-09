@@ -1,5 +1,12 @@
 # Single-episode playback
 
+Scope: the baseline below describes deployed individual-episode playback. The local source now has a tested season-pack extension, deployed on 2 December 2026. See [season-pack flow](flow-season-pack.html) for examples, rules and limits. Local series cache compatibility is `series-pack-v1`; the deployed baseline uses `single-episode-v3`. Clairic remains unimplemented.
+
+Local correction on 2 December: episode-title conflicts are now checked and series cache
+versions advance to `single-episode-v3`. This change was deployed to example-host on 2 December 2026.
+See [series identity validation](series-identity-validation.md) for the Grand Tour regression
+and the outstanding policy for names without year or episode title.
+
 Implemented 1 December 2026; enabled by default with `beam.series.enabled=true`.
 `BEAM_SERIES_ENABLED=false` restores the diagnostic path for series. Season packs are excluded.
 
@@ -25,8 +32,8 @@ deadline. No season search, pack expansion, transfers or uncached-download fallb
 4. `Indexer Cache`: e.g. `beam:indexer:prowlarr:series:game%20of%20thrones%20s01e02:5000:100`,
    six hours. On a miss use the configured generic/structured Prowlarr strategy. No pack search.
 
-Shared/indexer series entries use version `single-episode-v1:PROWLARR_REVISION`; private entries use
-`streams-v3:single-episode-v1:PROWLARR_REVISION:CONFIG_REVISION:PROVIDER_TTL`.
+Shared/indexer series entries use version `single-episode-v3:PROWLARR_REVISION`; private entries use
+`streams-v4:single-episode-v3:PROWLARR_REVISION:CONFIG_REVISION:PROVIDER_TTL`.
 Movie keys/versions are unchanged. Empty results and incomplete upstream work are not cached as final
 content/private entries. Successfully rejected files do not prevent valid candidates being cached.
 All existing admin cache-clear buttons cover both movie and episode entries.
@@ -35,7 +42,7 @@ All existing admin cache-clear buttons cover both movie and episode entries.
 
 - Release must begin with the normalized exact series title, optionally its known start year, followed
   by the requested season/episode marker. Supported forms include `S01E02`, `S1E2` and `1x02`.
-- Only season 0–9999 and episode 1–9999 can resolve. Unsupported numbering yields no playable result.
+- Only season 0â€“9999 and episode 1â€“9999 can resolve. Unsupported numbering yields no playable result.
 - Reject season-only/pack/complete/collection releases, combined episodes, wrong series/year/season/episode,
   and conflicting numbering. No fuzzy title or absolute/date-number matching.
 - Provider response must contain exactly one main MKV/MP4/M4V/WebM after excluding samples/extras/trailers/

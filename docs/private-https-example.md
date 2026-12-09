@@ -1,7 +1,7 @@
 # Stremio HTTPS hosting — direct TLS and alternative deployments
 
 <h2>First recommendation: direct Beam HTTPS with acme.sh</h2>
-<p><strong>Chosen README example, 2 December 2026 — design agreed, not yet implemented or deployed:</strong> use a domain resolving to Beam's private LAN address, DNS-01 validation through <code>acme.sh</code>, and Spring Boot's reloadable PEM SSL bundle. Beam serves HTTPS directly. No reverse proxy, Meshnet or Tailscale is required for this LAN-only example. This replaces the earlier Certbot-plus-Nginx recommendation; those remain valid alternatives.</p>
+<p><strong>Chosen README example, 2 December 2026 — deployed and live-renewal-tested on example-host, 2 December 2026:</strong> use a domain resolving to Beam's private LAN address, DNS-01 validation through <code>acme.sh</code>, and Spring Boot's reloadable PEM SSL bundle. Beam serves HTTPS directly. No reverse proxy, Meshnet or Tailscale is required for this LAN-only example. This replaces the earlier Certbot-plus-Nginx recommendation; those remain valid alternatives.</p>
 <table><thead><tr><th>Step</th><th>Action</th></tr></thead><tbody>
 <tr><td>DNS</td><td><code>beam.example.com</code> resolves to the reserved private LAN IP. Cloudflare record is DNS-only; no public forwarding or Tunnel.</td></tr>
 <tr><td>Certificate issuance</td><td>Scheduled acme.sh uses Cloudflare's DNS API to prove ownership through a public TXT record. Explicitly select Let's Encrypt as the CA.</td></tr>
@@ -9,7 +9,7 @@
 <tr><td>HTTPS requests</td><td>Stremio → <code>https://beam.example.com</code> → Beam's embedded Tomcat.</td></tr>
 <tr><td>Renewal</td><td>acme.sh updates the installed files; Spring detects the changes and reloads its TLS bundle without restarting Beam.</td></tr>
 </tbody></table>
-<p>Spring Boot 4.2 documents reloadable PEM bundles for Tomcat and Netty. Our inspected build uses Spring Boot 4.2 and the web MVC starter. The file watcher has a configurable quiet period. This is supported framework behaviour, not yet proof of certificate rotation in Beam's deployment. <a href="https://docs.spring.io/spring-boot/reference/features/ssl.html#features.ssl.reloading">Spring SSL bundle documentation</a>.</p>
+<p>Spring Boot 4.2 documents reloadable PEM bundles for Tomcat and Netty. Our inspected build uses Spring Boot 4.2 and the web MVC starter. The file watcher has a configurable quiet period. This is supported framework behaviour, verified in an isolated Linux Docker test and through real example-host certificate renewal. <a href="https://docs.spring.io/spring-boot/reference/features/ssl.html#features.ssl.reloading">Spring SSL bundle documentation</a>.</p>
 <h3>Illustrative Spring configuration</h3>
 <pre><code>server.ssl.enabled=true
 server.ssl.bundle=beam

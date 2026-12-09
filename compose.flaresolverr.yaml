@@ -1,0 +1,19 @@
+name: beam-helper
+services:
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    environment:
+      LOG_LEVEL: info
+      TZ: Australia/Brisbane
+    mem_limit: 768m
+    shm_size: 128m
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    restart: unless-stopped
+    networks:
+      default:
+        aliases: [flaresolverr]
+networks:
+  default:
+    external: true
+    name: beam_default

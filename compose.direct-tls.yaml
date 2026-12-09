@@ -1,0 +1,17 @@
+# Overlay for compose.example-host.yaml. Issue/install the certificate before enabling.
+services:
+  tailscale:
+    ports:
+      - "${BEAM_LAN_ADDRESS:?Set reserved LAN IP}:443:8443"
+  app:
+    environment:
+      SPRING_PROFILES_ACTIVE: direct-tls
+      BEAM_PUBLIC_URL: https://beam.example.com
+      BEAM_ADDITIONAL_UI_ORIGINS: https://beam.example-tailnet.ts.net
+      BEAM_ALLOW_INSECURE_HTTP: "false"
+      SERVER_SSL_ENABLED: "true"
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: 8443
+      SERVER_FORWARD_HEADERS_STRATEGY: none
+    volumes:
+      - /opt/beam/tls:/run/beam-tls:ro

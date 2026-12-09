@@ -1,4 +1,6 @@
 package dev.beam
+
+import dev.beam.matching.*
 import org.springframework.stereotype.Service
 import org.springframework.web.bind.annotation.*
 import org.springframework.beans.factory.annotation.Value
@@ -7,7 +9,7 @@ import jakarta.servlet.http.HttpServletResponse
 @RestController
 @RequestMapping("/addon")
 class AddonController(val configs:Configurations,val mockStreams:MockStreams,val metadata:MetadataResolver,val discovery:DiscoveryService,val telemetry:BeamTelemetry,val playback:PlaybackService,
- private val providers:StreamProviders){
+ private val providers:StreamProviders,private val history:SearchHistory){
     private fun access(key:String,id:String)=configs.addonConfiguration(key,id)
     @GetMapping("/{key}/{id}/manifest.json")
     fun manifest(@PathVariable key:String,@PathVariable id:String,res:HttpServletResponse):Map<String,Any>{
@@ -15,7 +17,7 @@ class AddonController(val configs:Configurations,val mockStreams:MockStreams,val
         val c=access(key,id)
         val providerName=providers.find(c.providerId)?.displayName?:c.providerId
         return mapOf("id" to "org.beam.config."+id,"version" to "0.1.0","name" to "beam — "+c.name,
-            "description" to if(playback.enabled && playback.seriesEnabled) "beam: cached $providerName movies and single episodes. Season packs are not supported." else if(playback.enabled) "beam: cached $providerName movie streams." else if(playback.seriesEnabled) "beam: cached $providerName single episodes. Season packs are not supported." else if(mockStreams.enabled) "beam mock mode: test entries only; no playback or provider calls." else "beam: diagnostic discovery only.",
+            "description" to if(playback.enabled && playback.seriesEnabled) "beam: cached $providerName movies and episodes, including supported single-season packs." else if(playback.enabled) "beam: cached $providerName movie streams." else if(playback.seriesEnabled) "beam: cached $providerName episodes, including supported single-season packs." else if(mockStreams.enabled) "beam mock mode: test entries only; no playback or provider calls." else "beam: diagnostic discovery only.",
             "types" to listOf("movie","series"),"resources" to listOf(mapOf("name" to "stream","types" to listOf("movie","series"),"idPrefixes" to listOf("tt"))),
             "catalogs" to emptyList<Any>())
     }
@@ -26,7 +28,8 @@ class AddonController(val configs:Configurations,val mockStreams:MockStreams,val
         val configuration=telemetry.measure(TraceStage.AUTH) { access(key,id) }
         val request=VideoRequest.parse(type,video)?:reject(404,"NOT_FOUND")
         if(type=="movie" && playback.enabled || type=="series" && playback.seriesEnabled) {
-            val result=playback.streams(request,configuration)
+            val result=history.track(PlaybackRequest(request,configuration),trace) { playback.streams(request,configuration) }
+            telemetry.contentCount(type,MovieCount.RETURNED,result.streams.size)
             trace.outcome(result.status.name);trace.cacheHit(result.cacheHit)
             res.setHeader(if(type=="movie") "X-Beam-Movie-Status" else "X-Beam-Series-Status",result.status.name)
             res.setHeader("X-Beam-User-Cache",if(result.cacheHit) "HIT" else "MISS")

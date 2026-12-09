@@ -1,5 +1,7 @@
 package dev.beam
 
+import dev.beam.matching.*
+
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import org.junit.jupiter.api.Test

@@ -1,5 +1,7 @@
 package dev.beam
 
+import dev.beam.matching.*
+
 /** Stremio identity is independent of the metadata service used to resolve it. */
 data class MetadataKey(val imdbId: String, val type: String)
 data class VideoRequest(val key: MetadataKey, val videoId: String) {
@@ -34,4 +36,5 @@ interface MetadataAdapter {
 data class CachedTitle(val title: TitleMetadata, val fetchedAt: Long, val expiresAt: Long)
 enum class ResolutionStatus { FOUND, EPISODE_NOT_FOUND, NOT_FOUND, UNAVAILABLE, RATE_LIMITED, INVALID_RESPONSE, MISCONFIGURED }
 data class MetadataResolution(val status: ResolutionStatus, val title: TitleMetadata? = null,
-    val episode: EpisodeMetadata? = null, val cacheHit: Boolean = false)
+    val episode: EpisodeMetadata? = null, val cacheHit: Boolean = false,
+    val seasonEpisodes: List<EpisodeMetadata> = emptyList())

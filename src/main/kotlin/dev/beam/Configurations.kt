@@ -13,7 +13,7 @@ data class ConfigurationInput(val name:String,val provider:String,val providerKe
 class Configurations(val store:Store,val secrets:Secrets,
  private val providers:org.springframework.beans.factory.ObjectProvider<StreamProviders>,
  private val transport:TransportPolicy,
- private val lanAddon:LanAddonAccess):PlaybackConfigurations{
+ private val lanAddon:LanAddonAccess,private val mfaPolicy:MfaPolicy):PlaybackConfigurations{
     private val sources=setOf("CAM","TELESYNC","TELECINE","SCREENER","WORKPRINT","TV","WEB","DISC","UNKNOWN")
     fun owned(id:String,owner:String):Map<String,Any?> = store.jdbc.queryForList("SELECT * FROM configurations WHERE id=? AND owner=?",id,owner)
         .firstOrNull()?:reject(404,"NOT_FOUND")
@@ -31,9 +31,11 @@ class Configurations(val store:Store,val secrets:Secrets,
         configuration.id,configuration.ownerId,configuration.providerId,configuration.revision)==1L
     fun addonConfiguration(key:String,id:String):PlaybackConfiguration {
         if(key.length !in 40..64)reject(401,"INVALID_API_KEY")
-        val row=store.jdbc.queryForList("SELECT id FROM accounts WHERE key_hash=? AND role='USER' AND change_password=0 AND mfa_secret IS NOT NULL",secrets.hash(key))
+        val row=store.jdbc.queryForList("SELECT id FROM accounts WHERE key_hash=? AND role='USER' AND change_password=0",secrets.hash(key))
             .firstOrNull()?:reject(401,"INVALID_API_KEY")
-        return playbackConfiguration(id,row["id"].toString())
+        val account=store.account(row["id"].toString())?:reject(401,"INVALID_API_KEY")
+        if(mfaPolicy.required(account) && account.mfaSecret==null)reject(401,"INVALID_API_KEY")
+        return playbackConfiguration(id,account.id)
     }
     fun safe(c:Map<String,Any?>):Map<String,Any?> = mapOf("id" to c["id"],"name" to c["name"],"provider" to c["provider"],
         "credentialConfigured" to true,"maxFileSizeBytes" to c["max_size"],
@@ -67,6 +69,14 @@ class Configurations(val store:Store,val secrets:Secrets,
         safe(owned(cfgId,owner))
         }
     }
+    fun refreshStreams(owner:String,id:String) {
+        owned(id,owner)
+        store.atomic {
+            if(store.jdbc.update("UPDATE configurations SET revision=revision+1 WHERE id=? AND owner=?",id,owner)!=1)reject(404,"NOT_FOUND")
+            store.audit(owner,id,"STREAM_LINKS_REFRESH_REQUESTED")
+            true
+        }
+    }
     fun installation(a:Account,id:String):Map<String,String>{
         owned(id,a.id)
         val base=transport.publicUrl
@@ -95,6 +105,13 @@ class ConfigurationController(val configs:Configurations,val auth:AuthController
     }
     @GetMapping("/{id}/installation")
     fun install(@PathVariable id:String,req:HttpServletRequest)=configs.installation(auth.account(req,"USER"),id)
+    @PostMapping("/{id}/refresh-streams")
+    @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    fun refreshStreams(@PathVariable id:String,req:HttpServletRequest) {
+        val account=auth.account(req,"USER")
+        limits.check("refresh-streams:"+account.id,10)
+        configs.refreshStreams(account.id,id)
+    }
     @PostMapping("/{id}/verify")
     fun verify(@PathVariable id:String,req:HttpServletRequest):ConnectionResult{
         val a=auth.account(req,"USER");limits.check("provider:"+a.id,10)

@@ -1,0 +1,29 @@
+PASS interactive admin bootstrap and SQLite initialization
+PASS bundled UI, Argon2 login and JSON request/response
+PASS secure cookies, CSRF and origin rejection
+PASS user provisioning, required password change and role isolation
+PASS both provider manifests, AES-GCM storage and private cache deserialization
+PASS search history serialization and readback
+PASS TLS certificate replacement without process restart
+PASS database, key and private cache survive restart
+PASS MFA policy enforcement, encrypted enrolment and TOTP confirmation
+PASS interactive admin recovery command
+{
+  "checks": [
+    "interactive admin bootstrap and SQLite initialization",
+    "bundled UI, Argon2 login and JSON request/response",
+    "secure cookies, CSRF and origin rejection",
+    "user provisioning, required password change and role isolation",
+    "both provider manifests, AES-GCM storage and private cache deserialization",
+    "search history serialization and readback",
+    "TLS certificate replacement without process restart",
+    "database, key and private cache survive restart",
+    "MFA policy enforcement, encrypted enrolment and TOTP confirmation",
+    "interactive admin recovery command"
+  ],
+  "readySeconds": 0.7754429180058651,
+  "restartSeconds": 0.7780131860054098,
+  "residentMemory": "VmRSS:\t  214496 kB",
+  "binaryBytes": 133106760,
+  "binarySha256": "c6f55538ea35d5fad366dea285f3254e7a50a56b027546040636e060d5075cb4"
+}

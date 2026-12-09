@@ -48,6 +48,7 @@ class HttpModeIntegrationTests {
         assertTrue(state.path("security").path("insecureHttp").asBoolean());return response
     }
     @Test fun httpSessionsRequireCsrfMfaOwnershipAndClearTheCorrectCookieOnLogout() {
+        accounts.store.jdbc.update("UPDATE mfa_policy SET require_user=1")
         accounts.create("http-user","USER","a long HTTP test password",false,"TEST")
         val first=refresh()
         val cookie=first.headers().firstValue("Set-Cookie").orElseThrow()

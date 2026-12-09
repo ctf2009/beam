@@ -1,0 +1,44 @@
+name: Native candidate
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: {persist-credentials: false}
+      - name: Compile and exercise native executable
+        run: |
+          docker build -f Dockerfile.native --target smoke -t beam-native-smoke:ci .
+          docker run --rm --network none --memory 768m --cap-drop ALL --security-opt no-new-privileges:true beam-native-smoke:ci
+      - name: Package tested executable and runtime image
+        run: |
+          docker build -f Dockerfile.native --target runtime -t beam-native:candidate .
+          mkdir -p artifacts/native
+          id=$(docker create beam-native:candidate)
+          docker cp "$id:/app/beam" artifacts/native/beam
+          docker rm "$id"
+          tested=$(docker run --rm --entrypoint sha256sum beam-native-smoke:ci /app/beam | cut -d ' ' -f1)
+          packaged=$(sha256sum artifacts/native/beam | cut -d ' ' -f1)
+          test "$tested" = "$packaged"
+          cp LICENSE artifacts/native/
+          tar -czf artifacts/beam-linux-amd64.tar.gz -C artifacts/native beam LICENSE
+          docker save beam-native:candidate | gzip > artifacts/beam-native-image.tar.gz
+          cp compose.release.yaml .env.release.example artifacts/
+          printf '%s\n' "$GITHUB_SHA" > artifacts/SOURCE_COMMIT
+          cd artifacts
+          sha256sum beam-linux-amd64.tar.gz beam-native-image.tar.gz compose.release.yaml .env.release.example SOURCE_COMMIT > SHA256SUMS
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: native-candidate-linux-amd64
+          path: |
+            artifacts/*.gz
+            artifacts/SHA256SUMS
+            artifacts/SOURCE_COMMIT
+            artifacts/compose.release.yaml
+            artifacts/.env.release.example
+          include-hidden-files: true
+          retention-days: 14

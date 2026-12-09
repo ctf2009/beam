@@ -1,5 +1,7 @@
 package dev.beam
 
+import dev.beam.matching.*
+
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Assertions.*
 

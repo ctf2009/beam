@@ -1,0 +1,11 @@
+[Unit]
+Description=Renew Beam TLS certificate using DNS validation
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/root/.acme.sh/acme.sh --cron --home /root/.acme.sh
+PrivateTmp=true
+NoNewPrivileges=true

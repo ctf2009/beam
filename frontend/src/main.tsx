@@ -11,17 +11,17 @@ import{UserApp}from'./user';
 import{AdminApp}from'./admin';
 import{AppContext,type AppCtx,type Run}from'./context';
 
-function ReauthDialog({open,onDone,onCancel}:{open:boolean;onDone:()=>void;onCancel:()=>void}){
+function ReauthDialog({open,onDone,onCancel,mfaRequired}:{mfaRequired:boolean;open:boolean;onDone:()=>void;onCancel:()=>void}){
  const[password,setPassword]=useState('');const[code,setCode]=useState('');const[error,setError]=useState('');const[busy,setBusy]=useState(false);
  useEffect(()=>{if(!open){setPassword('');setCode('');setError('')}},[open]);
  return <Modal open={open} onClose={onCancel} labelledBy="reauth-title">
   <h2 id="reauth-title">Confirm it’s you</h2>
-  <p className="sub">This action needs your password and a fresh authenticator code. beam will carry on once you’ve confirmed.</p>
+  <p className="sub">This action needs your password{mfaRequired?' and a fresh authenticator code':''}. beam will carry on once you’ve confirmed.</p>
   {error&&<div className="callout bad" role="alert">{error}</div>}
   <form className="form" onSubmit={async e=>{e.preventDefault();setBusy(true);setError('');
-   try{await api('/auth/reauthenticate','POST',{password,code});onDone()}catch(err){setError(friendly(err))}finally{setBusy(false)}}}>
+   try{await api('/auth/reauthenticate','POST',{password,code});await loadSession();onDone()}catch(err){setError(friendly(err))}finally{setBusy(false)}}}>
    <label className="field">Current password<input className="input" type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/></label>
-   <label className="field">Authenticator code<input className="input code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,''))}/></label>
+   {mfaRequired&&<label className="field">Authenticator code<input className="input code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,''))}/></label>}
    <div className="row end"><button type="button" className="btn" onClick={onCancel}>Cancel</button><button className="btn primary" disabled={busy}>Confirm</button></div>
   </form>
  </Modal>;
@@ -71,7 +71,7 @@ function App(){
     <><Wisps/>{session.account?.role==='ADMIN'?<AdminApp/>:<UserApp/>}</>}
   </div>
   <ConfirmDialog confirm={confirm} busy={busy} onClose={()=>setConfirm(null)}/>
-  <ReauthDialog open={reauthOpen}
+  <ReauthDialog open={reauthOpen} mfaRequired={session.account?.mfaRequired??false}
    onCancel={()=>{setReauthOpen(false);pending.current?.resolve(false);pending.current=null}}
    onDone={async()=>{setReauthOpen(false);const p=pending.current;pending.current=null;if(p)p.resolve(await run(p.fn,p.success))}}/>
   <Toasts toasts={toasts} dismiss={id=>setToasts(t=>t.filter(x=>x.id!==id))}/>

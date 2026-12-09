@@ -1,5 +1,7 @@
 package dev.beam
 
+import dev.beam.matching.*
+
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.stereotype.Component
 import org.springframework.web.bind.annotation.*
@@ -111,7 +113,13 @@ class ProwlarrSearchSource(private val config: ProwlarrConfiguration, private va
                 val size=row.path("size").takeIf { it.isIntegralNumber && it.canConvertToLong() }?.asLong()?.takeIf { it>=0 }
                 val hash=TorrentIdentity.hash(row.path("infoHash").asText(""),row.path("magnetUrl").asText(""))
                 val indexer=row.path("indexerId").takeIf { it.isIntegralNumber && it.canConvertToInt() }?.asInt()
-                candidates.add(ReleaseCandidate("prowlarr",indexer,name.asText(),size,hash))
+                val rawId=row.path("imdbId").asText("").removePrefix("tt")
+                val imdb=rawId.takeIf { it.matches(Regex("[0-9]{1,10}")) && it.toLong()>0 }
+                    ?.let { "tt"+it.toLong().toString().padStart(7,'0') }
+                val published=row.path("publishDate").takeIf { it.isString }?.asText()
+                    ?.takeIf { it.length<=40 }?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toString() }.getOrNull() }
+                val evidence=if(imdb!=null || published!=null)ReleaseEvidence(imdb,published) else null
+                candidates.add(ReleaseCandidate("prowlarr",indexer,name.asText(),size,hash,evidence))
             }
             // Empty aggregate results do not prove that every selected indexer succeeded.
             return DiscoveryResult(if(candidates.isEmpty()) "EMPTY_UNCONFIRMED" else "CANDIDATES",candidates,plan.mode,plan.reason,root.size()>100)

@@ -38,7 +38,7 @@ services:
       BEAM_PUBLIC_URL: https://beam.example-tailnet.ts.net
       BEAM_MOCK_STREAMS: "true"
       # Temporary local test: retain links to observe Premiumize's actual expiry.
-      BEAM_PREMIUMIZE_LINK_CACHE_TTL_SECONDS: "31536000"
+      BEAM_PREMIUMIZE_LINK_CACHE_TTL_SECONDS: "57600"
       SERVER_ADDRESS: 127.0.0.1
       SERVER_PORT: 8080
       SERVER_SSL_ENABLED: "false"

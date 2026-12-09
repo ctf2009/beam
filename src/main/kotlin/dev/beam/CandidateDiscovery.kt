@@ -1,5 +1,7 @@
 package dev.beam
 
+import dev.beam.matching.*
+
 import org.springframework.stereotype.Component
 import java.net.URLEncoder
 import java.util.Locale
@@ -16,7 +18,7 @@ interface CandidateDiscovery {
 @Component
 class ProwlarrCandidateDiscovery(private val metadata:MetadataResolver,private val search:DiscoveryService,
     private val configuration:ProwlarrConfiguration,private val cache:ContentCache,
-    private val matchers:ContentMatchers,private val telemetry:BeamTelemetry):CandidateDiscovery {
+    private val matchers:ContentMatchers,private val telemetry:BeamTelemetry,private val execution:DiscoveryExecution):CandidateDiscovery {
     override fun revision()=configuration.revision().toString()
     override fun discover(request:VideoRequest):ContentCandidates {
         val matcher=matchers.forRequest(request)?:return ContentCandidates("NOT_FOUND")
@@ -25,22 +27,32 @@ class ProwlarrCandidateDiscovery(private val metadata:MetadataResolver,private v
             metadata.resolve(request).also { step.outcome(it.status.name);step.cacheHit(it.cacheHit);telemetry.cacheResult(it.cacheHit) }
         }
         val title=resolved.title?:return ContentCandidates("METADATA_UNAVAILABLE")
-        val content=MediaContent(title,resolved.episode)
+        val content=MediaContent(title,resolved.episode,resolved.seasonEpisodes)
         if(resolved.status!=ResolutionStatus.FOUND || !content.matches(request))return ContentCandidates("METADATA_UNAVAILABLE")
         val query=DiscoveryQuery(request.key.type,title.imdbId,title.title,title.startYear,resolved.episode?.season,resolved.episode?.episode)
-        val plan=(if(configuration.settings().mode==SearchMode.STRUCTURED) ProwlarrStructuredQueryStrategy()
-            else ProwlarrGenericQueryStrategy()).plan(query)
-        val encoded=URLEncoder.encode(plan.query.lowercase(Locale.ROOT),Charsets.UTF_8).replace("+","%20")
-        val key="beam:indexer:prowlarr:${request.key.type}:$encoded:${plan.category}:100"
-        val version="${matcher.cacheVersion}:$revision"
-        val found=telemetry.measure(TraceStage.DISCOVERY) { step ->
-            val existing=cache.get(key,DiscoveryResult::class.java,version)
-            step.cacheHit(existing!=null)
-            (existing?:search.discover(request,resolved).also {
-                if(it.status=="CANDIDATES" && it.complete && it.candidates.isNotEmpty() && revision()==revision)
-                    cache.put(key,it,21600,version)
-            }).also { step.outcome(it.status);step.candidates(it.candidates.size);step.mode(it.mode) }
+        val queries=if(query.type=="series") listOf(query,query.copy(episode=null)) else listOf(query)
+        val results=execution.execute(queries) { q ->
+            val plan=(if(configuration.settings().mode==SearchMode.STRUCTURED) ProwlarrStructuredQueryStrategy()
+                else ProwlarrGenericQueryStrategy()).plan(q)
+            val encoded=URLEncoder.encode(plan.query.lowercase(Locale.ROOT),Charsets.UTF_8).replace("+","%20")
+            val key="beam:indexer:prowlarr:${request.key.type}:$encoded:${plan.category}:100"
+            val version="${matcher.cacheVersion}:$revision"
+            telemetry.measure(TraceStage.DISCOVERY) { step ->
+                val existing=cache.get(key,DiscoveryResult::class.java,version)
+                step.cacheHit(existing!=null)
+                telemetry.observeCache("indexer",existing!=null)
+                (existing?:execution.sharedSearch("$version:$key") {
+                    cache.get(key,DiscoveryResult::class.java,version) ?: search.search(q)
+                }.also {
+                    if(it.status=="CANDIDATES" && it.complete && it.candidates.isNotEmpty() && revision()==revision)
+                        cache.put(key,it,21600,version)
+                }).also { step.outcome(it.status);step.candidates(it.candidates.size);step.mode(it.mode) }
+            }
         }
+        val candidates=results.flatMap { it.candidates }.distinctBy { it.infoHash to it.rawTitle }
+        val found=if(candidates.isNotEmpty()) DiscoveryResult("CANDIDATES",candidates,
+            complete=results.all { it.complete && it.status in setOf("CANDIDATES","EMPTY_UNCONFIRMED") })
+            else results.firstOrNull { it.status!="EMPTY_UNCONFIRMED" }?:results.first()
         if(revision()!=revision)return ContentCandidates("CONFIGURATION_CHANGED")
         return ContentCandidates(found.status,content,found.candidates,found.complete)
     }

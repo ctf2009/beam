@@ -1,4 +1,6 @@
-package dev.beam
+package dev.beam.matching
+
+import dev.beam.*
 
 import org.springframework.stereotype.Component
 import java.text.Normalizer
@@ -7,10 +9,10 @@ import java.util.Locale
 data class MediaFacts(val resolution: String = "UNKNOWN", val source: String = "UNKNOWN",
     val codec: String? = null, val releaseGroup: String? = null, val sourceDetail: String? = null)
 data class ValidatedMedia(val infoHash: String, val releaseTitle: String, val path: String,
-    val size: Long, val facts: MediaFacts)
+    val size: Long, val facts: MediaFacts,val evidence:ReleaseEvidence? = null)
 interface MovieValidator {
     fun release(title: TitleMetadata, name: String): MediaFacts?
-    fun select(title: TitleMetadata, candidate: ReleaseCandidate, files: List<ProviderFile>): Pair<ValidatedMedia,ProviderFile>?
+    fun select(title: TitleMetadata, candidate: ReleaseCandidate, files: List<FileDescriptor>): Pair<ValidatedMedia,FileDescriptor>?
 }
 
 /** Deliberately conservative first adapter: exact normalized title and year, no fuzzy guesses. */
@@ -55,7 +57,7 @@ class BasicMovieValidator: MovieValidator {
             ?.takeUnless { it.uppercase() in setOf("DL","RIP","WEB","DTS","AAC","AV1","X264","X265") }
         return parsed.copy(releaseGroup=group)
     }
-    override fun select(title: TitleMetadata, candidate: ReleaseCandidate, files: List<ProviderFile>): Pair<ValidatedMedia,ProviderFile>? {
+    override fun select(title: TitleMetadata, candidate: ReleaseCandidate, files: List<FileDescriptor>): Pair<ValidatedMedia,FileDescriptor>? {
         val hash = candidate.infoHash?.takeIf { it.matches(Regex("[a-f0-9]{40}")) } ?: return null
         val release = release(title,candidate.rawTitle) ?: return null
         if(files.size !in 1..2000 || files.map { it.path }.distinct().size != files.size) return null
@@ -77,8 +79,8 @@ class BasicMovieValidator: MovieValidator {
         return abbreviatedFile(title,candidate,files,hash,release)
     }
 
-    private fun abbreviatedFile(title:TitleMetadata,candidate:ReleaseCandidate,files:List<ProviderFile>,
-        hash:String,release:MediaFacts):Pair<ValidatedMedia,ProviderFile>? {
+    private fun abbreviatedFile(title:TitleMetadata,candidate:ReleaseCandidate,files:List<FileDescriptor>,
+        hash:String,release:MediaFacts):Pair<ValidatedMedia,FileDescriptor>? {
         // Count videos before identity/size checks: a second unknown video is still ambiguous.
         val videos=files.filter { file ->
             val parts=file.path.replace('\\','/').split('/')

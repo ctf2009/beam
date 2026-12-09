@@ -1,5 +1,7 @@
 package dev.beam
 
+import dev.beam.matching.*
+
 import org.springframework.stereotype.Component
 import org.springframework.beans.factory.annotation.Value
 
@@ -24,17 +26,24 @@ class ProviderCaches(private val cache:ContentCache) {
         val sharedVersion="$validationVersion:$discoveryRevision"
         return ProviderCacheSession(cache,"beam:torrent:$scope$identity",
             "beam:user-torrent:$scope${config.ownerId}:${config.id}:$identity",sharedVersion,
-            "streams-v3:$sharedVersion:${config.revision}:$linkTtlSeconds",linkTtlSeconds)
+            "streams-v8:$sharedVersion:${config.revision}:$linkTtlSeconds",linkTtlSeconds)
     }
 }
 class ProviderCacheSession internal constructor(private val cache:ContentCache,private val torrentKey:String,
     private val userKey:String,private val sharedVersion:String,private val privateVersion:String,private val ttl:Long) {
-    fun streams():List<PlayableStream>?=cache.get(userKey,StreamEntry::class.java,privateVersion,true)?.streams
+    fun streamEntry():StreamEntry?=cache.get(userKey,StreamEntry::class.java,privateVersion,true)
+    fun streams():List<PlayableStream>?=streamEntry()?.streams
     fun content():TorrentEntry?=cache.get(torrentKey,TorrentEntry::class.java,sharedVersion)
+    fun saveContentIfAbsent(content:MediaContent,files:List<ValidatedMedia>):Boolean {
+        return files.isNotEmpty() && cache.putIfAbsent(torrentKey,TorrentEntry(content.title,files,content.episode,content.seasonEpisodes),TorrentEntry::class.java,86400,sharedVersion)
+    }
+    fun saveStreamsIfAbsent(streams:List<PlayableStream>,packDerived:Boolean=false):Boolean {
+        return streams.isNotEmpty() && cache.putIfAbsent(userKey,StreamEntry(streams,packDerived,System.currentTimeMillis()),StreamEntry::class.java,ttl,privateVersion,true)
+    }
     fun saveContent(content:MediaContent,files:List<ValidatedMedia>) {
-        if(files.isNotEmpty())cache.put(torrentKey,TorrentEntry(content.title,files,content.episode),86400,sharedVersion)
+        if(files.isNotEmpty())cache.put(torrentKey,TorrentEntry(content.title,files,content.episode,content.seasonEpisodes),86400,sharedVersion)
     }
     fun saveStreams(streams:List<PlayableStream>) {
-        if(streams.isNotEmpty())cache.put(userKey,StreamEntry(streams),ttl,privateVersion,true)
+        if(streams.isNotEmpty())cache.put(userKey,StreamEntry(streams,createdAt=System.currentTimeMillis()),ttl,privateVersion,true)
     }
 }

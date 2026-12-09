@@ -1,5 +1,7 @@
 package dev.beam
 
+import dev.beam.matching.*
+
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Assertions.*
 import org.mockito.Mockito.*
@@ -8,6 +10,19 @@ import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 
 class DiscoveryTests {
+    @Test fun preservesOnlyWellFormedUpstreamIdentityEvidence() {
+        val rows="""[
+          {"title":"A","imdbId":44974627,"publishDate":"2016-12-07T06:49:50+01:00"},
+          {"title":"B","imdbId":0,"publishDate":"unknown"},
+          {"title":"C","imdbId":"tt0944947","publishDate":null},
+          {"title":"D","imdbId":-1,"publishDate":"0001-01-01T00:00:00Z"}
+        ]"""
+        val candidates=source(rows).search(episode).candidates
+        assertEquals(ReleaseEvidence("tt44974627","2016-12-07T05:49:50Z"),candidates[0].evidence)
+        assertNull(candidates[1].evidence)
+        assertEquals("tt0944947",candidates[2].evidence?.imdbId)
+        assertNull(candidates[3].evidence?.imdbId)
+    }
     @Test fun movieVariantsPreserveOriginalAndDoNotChangeSeriesOrOrdinaryTitles() {
         for(apostrophe in listOf("'","’","ʼ")) {
             val movie=DiscoveryQuery("movie","tt0120623","A Bug${apostrophe}s Life",1998)

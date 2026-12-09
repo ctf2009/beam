@@ -1,0 +1,35 @@
+# Isolated Linux build; never copies runtime databases, keys or certificates.
+FROM node:24-bookworm-slim AS frontend
+WORKDIR /ui
+COPY frontend/package*.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
+FROM ghcr.io/graalvm/native-image-community:25 AS build
+WORKDIR /workspace
+COPY gradle/ gradle/
+COPY gradlew build.gradle.kts settings.gradle.kts ./
+COPY src/ src/
+COPY --from=frontend /ui/dist frontend/dist
+RUN --mount=type=cache,target=/root/.gradle java -classpath gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain nativeCompile -PbeamNative=true -PbeamJavaVersion=25 -x frontendBuild --no-daemon --max-workers=2 --console=plain
+
+FROM scratch AS artifact
+COPY --from=build /workspace/build/native/nativeCompile/beam /beam
+
+FROM debian:bookworm-slim AS runtime-base
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /app /var/lib/beam /run/beam-secrets && chown -R 10001:10001 /app /var/lib/beam /run/beam-secrets
+COPY --from=build /workspace/build/native/nativeCompile/beam /app/beam
+USER 10001:10001
+ENTRYPOINT ["/app/beam"]
+
+FROM runtime-base AS smoke
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-cryptography openssl && rm -rf /var/lib/apt/lists/*
+COPY scripts/test-native.py /test-native.py
+USER 10001:10001
+ENTRYPOINT ["python3", "/test-native.py"]
+
+# The default build target is the application, never the smoke-test harness.
+FROM runtime-base AS runtime

@@ -1,0 +1,31 @@
+# Portable native runtime; independent of home-specific Compose files.
+name: beam-release
+services:
+  app:
+    image: ${BEAM_IMAGE:?Set BEAM_IMAGE to a built native image}
+    command: ["-Dorg.sqlite.tmpdir=/run/beam-native", "-Xmx384m"]
+    environment:
+      SPRING_PROFILES_ACTIVE: direct-tls
+      BEAM_PUBLIC_URL: ${BEAM_PUBLIC_URL:?Set the HTTPS URL clients will use}
+      BEAM_DATA_DIR: /var/lib/beam
+      BEAM_MASTER_KEY_FILE: /run/beam-secrets/master.key
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: 8443
+      SERVER_FORWARD_HEADERS_STRATEGY: none
+    ports:
+      - "${BEAM_BIND_ADDRESS:-127.0.0.1}:${BEAM_HTTPS_PORT:-443}:8443"
+    volumes:
+      - data:/var/lib/beam
+      - key:/run/beam-secrets
+      - ${BEAM_CERT_DIRECTORY:?Set certificate directory}:/run/beam-tls:ro
+    tmpfs:
+      - /tmp
+      - /run/beam-native:rw,exec,nosuid,nodev,size=16m,uid=10001,gid=10001,mode=0700
+    mem_limit: 768m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+volumes:
+  data:
+  key:

@@ -1,0 +1,69 @@
+<p><strong>Local implementation, 7 December 2026 — not deployed.</strong> This page describes persistent search history, expanded metrics and bounded concurrent discovery. Work is tracked on the <a href="https://gateway.example-tailnet.ts.net/projects/18/80">Beam board</a>. The live service includes these changes and retains the 48-hour Premiumize link-cache experiment.</p>
+<p><img src="https://bookstack.example-tailnet.ts.net/uploads/images/gallery/2026-12/ql3be9UmpPiVSP7F-search-history-concurrency.png" alt="Search request through concurrent discovery, provider resolution and encrypted history"></p>
+<h2>What is recorded?</h2>
+<p>A search is an authenticated Stremio stream request handled by the playback pipeline, including a request answered entirely from cache. It is not a record of actual playback, viewing progress or time watched. Invalid addon credentials and the diagnostic/mock path do not create search-history records. Authentication failures remain subject to existing security controls and telemetry.</p>
+<p>Each completed request records the title when known, media type, full video ID, internal user/configuration IDs, start time, outcome, duration, returned-stream count, cache decisions, aggregate validation/filter counts, upstream stage timings and whether returned options were derived from a pack. A private cache hit preserves the pack marker in newly generated entries. Older cache entries lacking that marker default to false, which must not be interpreted as proof that they never came from packs.</p>
+<p>The stored duration starts with the stream request span and includes authentication and playback resolution, ending before the history write and response serialization. Detailed stages cover playback work. Stage durations overlap and can include child stages; adding them is not a valid total.</p>
+<h2>Request and response example</h2>
+<p>The user selects S01E02 in Stremio. The addon contract is unchanged; values below are illustrative placeholders.</p>
+<pre><code>GET /addon/BEAM_API_KEY/CONFIGURATION_ID/stream/series/tt0944947:1:2.json
+No request body.</code></pre>
+<p>Beam authenticates the configuration, checks its caches, resolves eligible cached content and returns the normal streams response. Separately, it saves an encrypted history entry. The history never stores the playable URL from that response.</p>
+<pre><code>{
+  "traceId": "0123456789abcdef0123456789abcdef",
+  "startedAt": 1796620000000,
+  "durationMs": 640.0,
+  "userId": "USER_A",
+  "configurationId": "CONFIG_A",
+  "videoId": "tt0944947:1:2",
+  "mediaType": "series",
+  "title": "Game of Thrones",
+  "outcome": "FOUND",
+  "cacheHit": false,
+  "returnedStreams": 2,
+  "packDerived": true,
+  "counts": {"EPISODES_PREPARED": 3, "VALIDATED_FILES": 7},
+  "caches": {
+    "user-torrent": {"MISS": 1},
+    "torrent": {"MISS": 1},
+    "metadata": {"HIT": 1},
+    "indexer": {"MISS": 2}
+  },
+  "stages": [
+    {"stage": "beam.discovery", "outcome": "CANDIDATES", "durationMs": 300.0},
+    {"stage": "beam.discovery", "outcome": "CANDIDATES", "durationMs": 310.0}
+  ]
+}</code></pre>
+<p>This shortened example omits other counters/stages for readability. A later S01E03 request can record cacheHit=true, one returned stream and packDerived=true without new upstream calls. EPISODES_PREPARED counts episode private-cache writes that actually succeeded; it is not the number of episodes returned to Stremio. RETURNED is recorded once at the response boundary, including cache hits, and is no longer overwritten while presenting sibling episodes.</p>
+<h2>Admin interface and HTTP endpoints</h2>
+<p>The admin navigation includes Search history. It shows recent requests with expandable stage/counter details, older-page navigation, a refresh button, retained-history percentiles split by playback-cache hit/miss, retention settings and a clear-history control. User/configuration references currently display internal IDs. The Traces tab retains the existing short-lived traces and adds cache hit/miss counters, median/p95/p99 stage durations, active stages, discovery queue/in-flight counts, coalesced searches and history-write failures. The Caches tab shows stored rows, expired content-cache rows and payload bytes.</p>
+<pre><code>GET /api/admin/search-history?limit=25
+GET /api/admin/search-history?before=120&amp;limit=25
+GET /api/admin/search-history/summary
+PUT /api/admin/search-history/policy
+{"retentionDays":14,"maxEntries":10000}
+POST /api/admin/search-history/clear
+{}</code></pre>
+<p>List responses contain entries, nextBefore and policy. A zero nextBefore means there is no older page in that result. The cursor is a database sequence, not a timestamp. Limit must be 1–100. All endpoints require an authenticated admin session; mutations additionally require CSRF protection and MFA authentication within the existing five-minute reauthentication window. Clearing history does not clear playback caches. In-flight searches can write new history after a clear.</p>
+<h2>Storage, privacy and retention</h2>
+<p>SQLite stores history in search_history, with its policy in search_history_policy. The JSON payload containing titles, identities and stage evidence is encrypted with the existing authenticated-encryption key. Trace ID, timestamp, duration, outcome and playback-cache-hit flag remain plaintext for indexing and aggregate queries. Credentials, installation URLs, provider links, filenames, raw exception messages and arbitrary HTTP headers are not collected.</p>
+<p>Defaults are 14 days and 10,000 requests, whichever limit applies first. Admin controls permit 1–90 days and 100–100,000 requests. Defaults can be supplied through beam.history.retention-days and beam.history.max-entries on first creation; later admin changes are persisted. Pruning occurs on writes, policy changes and every five minutes. Reads exclude aged-out entries. Deleting rows need not shrink the SQLite file. Backups retain their own copies until separately retired.</p>
+<p>History write failures do not prevent playback; beam.history.write.failures exposes lost-record events. This is operational history, not a guaranteed delivery ledger. No historical searches are backfilled. Existing OTel traces retain their independent 1,000-span/30-minute in-memory limits; restarting clears those traces and runtime meters, but not search history.</p>
+<h2>Coroutines: what runs concurrently?</h2>
+<p>After a content-cache miss and metadata resolution, series discovery starts an episode query and a season query concurrently. Each query still consults its own Indexer Cache entry. A shared coroutine semaphore permits two discovery operations at once across requests by default, matching the existing Prowlarr transport limit. Blocking work runs with runInterruptible on Dispatchers.IO so coroutine timeout can interrupt blocking HTTP. The caller remains Spring MVC; this is a bounded synchronous bridge, not an end-to-end reactive rewrite.</p>
+<p>Each query has a 30-second budget including its semaphore wait. Timeout produces TIMEOUT with complete=false; completed sibling results remain usable, while existing completeness rules prevent assembled caches from being written for partial upstream work. Unexpected exceptions remain failures, not empty success. This change does not promise automatic cancellation on every client disconnect. Metadata fetching and Premiumize cache checks remain outside the discovery budget; there is no new whole-request deadline.</p>
+<pre><code>beam.discovery.parallel=true
+beam.discovery.timeout-ms=30000
+beam.discovery.max-concurrent=2</code></pre>
+<p>Setting parallel=false provides a sequential comparison path. Allowed timeout is 100–120,000 ms and concurrency is 1–16; increasing concurrency above two does not remove Prowlarr's existing two-slot safeguard and may yield BUSY. Premiumize keeps its existing four-worker virtual-thread implementation and 30-second file-resolution deadline. Its queue wait is now measured separately as beam.premiumize.queue. No extra Premiumize requests or uncached transfers are introduced by the coroutine change.</p>
+<h2>Identical searches and isolation</h2>
+<p>Concurrent identical public indexer searches can share the same in-flight result, keyed by discovery query cache identity and connection/validation revision. Each caller still gets its own history and discovery duration. The leader owns the upstream HTTP span; followers record a coalesced-search counter rather than duplicating that HTTP call. Completed and failed in-flight entries are removed. A follower timeout does not cancel the leader; if the leader is cancelled, followers receive an unavailable result and can retry on a later request. Provider calls, credentials and private playback links are never shared through this mechanism.</p>
+<h2>What the measurements mean</h2>
+<p>History summary percentiles use nearest-rank calculations over the retained request set. A playback-cache miss may still benefit from metadata, indexer or shared torrent caches, so it is not necessarily a fully cold request. Runtime stage percentiles use Micrometer's recent distribution window; they are distinct from retained-history statistics. Cache row expiry counts measure TTL only, not version compatibility or whether a provider still accepts a link. Pack reuse is positive evidence from newly marked entries; it is not a count of episodes watched.</p>
+<p>Validation diagnostics currently expose aggregate release/file rejection counts and finite stage outcomes. The existing FILE_REJECTED counter counts successful provider file-list responses with no validated matches, not every rejected file inside a pack. Individual filename rejection reasons remain a separate matching-refactor ticket. Prowlarr HTTP timings represent the aggregate search call, not independent per-indexer timing. No new Tempo, Redis or external monitoring service is required.</p>
+<h2>Verification and release boundary</h2>
+<p>The controlled comparison uses two synthetic 300 ms blocking searches. The final run measured 650 ms sequentially and 310 ms concurrently. This proves overlap under controlled conditions, not real-world indexer acceleration. Structural tests also verify trace propagation, interruption on deadline, bounded concurrency, revision isolation, coalescing, encrypted persistence, age/count pruning, admin/CSRF/reauthentication enforcement, correct returned counts and sibling-cache history. The full local suite completed 115 tests: 114 passed, one optional test skipped, zero failures. Frontend typecheck/build passed. JAR SHA-256: d82fe97212751b8bbaeea7d8e8591206dcdaf697fd02d74ca7678a9273227d7d. History retention across restart passed; production speedup remains unproven.</p>
+<p>The tested JAR is deployed. Rollback image: beam-app:before-observability-20261207. Database/configuration/JAR backup: /opt/beam/backups/before-observability-20261207. The broader package/matcher refactor, Clairic integration and automatic recovery from expired Premiumize links remain separate work.</p>
+<p>References: <a href="https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/run-interruptible.html">Kotlin runInterruptible</a>; <a href="https://bookstack.example-tailnet.ts.net/link/463">cache policy</a>; <a href="https://bookstack.example-tailnet.ts.net/link/473">provider architecture</a>.</p>
+
+<h2>Live verification</h2><p>Both HTTPS origins passed session and cookie/origin security checks after deployment and restart. Grand Tour S01E03 returned three cached streams; media byte-range probe passed HTTP 206. All six encrypted history records survived restart. Two uncached GOT S02E01 searches timed out after approximately 30-31 seconds, with episode/season calls overlapping. FlareSolverr reported challenge failures near its memory limit and Prowlarr reported Uindex timeouts. No indexer/resource settings changed. Concurrency impact needs controlled comparison. Beam board item 8 tracks investigation; implementation cards remain in Review. Full live evidence: https://bookstack.example-tailnet.ts.net/link/490.</p>

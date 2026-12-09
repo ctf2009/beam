@@ -49,5 +49,6 @@ frontend/*.tsbuildinfo
 *.p12
 *.key
 .env
+.env.release
 __pycache__/
 *.pyc

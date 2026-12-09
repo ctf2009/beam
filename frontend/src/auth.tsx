@@ -25,17 +25,17 @@ export function AuthFlow(){
   <div className="auth-col">
    <Wordmark large/>
    <div className="auth-card">
-    <ol className="steps" aria-label="Sign-in steps">
+    {stage!=='ANONYMOUS'&&<ol className="steps" aria-label="Sign-in steps">
      <li className={step===1?'current':'done'} aria-current={step===1?'step':undefined}>1 · {stage==='CHANGE_PASSWORD'?'New password':'Password'}</li>
      <li className={step===2?'current':''} aria-current={step===2?'step':undefined}>2 · Authenticator</li>
-    </ol>
+    </ol>}
 
     {stage==='ANONYMOUS'&&<form className="form" onSubmit={submit(async()=>{await api('/auth/login','POST',{username,password});setPassword('')})}>
      <h1>Sign in</h1>
      <label className="field">Username<input className="input" autoComplete="username" autoFocus required value={username} onChange={e=>setUsername(e.target.value)}/></label>
      <label className="field">Password<input className="input" type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/></label>
      <button className="btn primary lg block" disabled={busy}>Continue</button>
-     <p className="small" style={{textAlign:'center'}}>No account? The administrator creates them.</p>
+     <p className="small" style={{textAlign:'center'}}>Contact your administrator for an account or help signing in.</p>
     </form>}
 
     {stage==='CHANGE_PASSWORD'&&<form className="form" onSubmit={submit(async()=>{await api('/auth/required-password-change','POST',{newPassword:password});setPassword('')})}>
@@ -73,7 +73,7 @@ export function AuthFlow(){
 
     {stage!=='ANONYMOUS'&&<button type="button" className="btn block" disabled={busy} onClick={()=>{setEnrol(null);setCode('');setPassword('');signOut()}}>Use a different account</button>}
    </div>
-   <span className="small">Private to this home network and tailnet.</span>
+   <span className="small">Your configured providers, connected to Stremio.</span>
   </div>
  </main>;
 }

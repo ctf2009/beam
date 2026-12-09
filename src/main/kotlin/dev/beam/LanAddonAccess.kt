@@ -1,5 +1,7 @@
 package dev.beam
 
+import dev.beam.matching.*
+
 import java.net.URI
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component

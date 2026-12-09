@@ -1,14 +1,15 @@
+import {SearchHistory} from './search-history';
 import React,{useCallback,useEffect,useState} from 'react';
 import{api,copyText,duration,friendly,connectionLabel,type CacheInventory,type CachePolicy,type CacheUsage,type ProwlarrSettings,type User}from'./api';
 import{useApp}from'./context';
 import{Icon,Menu,Modal,Pill,useHashRoute,Wordmark}from'./ui';
 
 type Span={traceId:string;spanId:string;parentSpanId:string;name:string;startedAt:number;durationMs:number;status:string;attributes:Record<string,string>};
-type Timer={stage:string;outcome:string;count:number;meanMs:number;maxMs:number;p95Ms:number};
-type Snapshot={retention:{maxSpans:number;maxAgeSeconds:number;persistent:boolean};timers:Timer[];cache:Record<string,number>;spans:Span[]};
+type Timer={stage:string;outcome:string;count:number;meanMs:number;maxMs:number;p95Ms:number;p50Ms:number;p99Ms:number};
+type Snapshot={retention:{maxSpans:number;maxAgeSeconds:number;persistent:boolean};timers:Timer[];cache:Record<string,number>;spans:Span[];cacheCounters:{cache:string;result:string;count:number}[];discovery:{inFlight:number;queued:number;coalesced:number};historyWriteFailures:number;inFlight:Record<string,number>};
 type Data={users:User[];prowlarr:ProwlarrSettings;cache:{policy:CachePolicy;usage:CacheUsage};inventory:CacheInventory};
 
-const TABS:[string,string][]=[['','Overview'],['discovery','Discovery'],['caches','Caches'],['users','Users'],['traces','Traces']];
+const TABS:[string,string][]=[['','Overview'],['discovery','Discovery'],['caches','Caches'],['users','Users'],['security','Security'],['history','Search history'],['traces','Traces']];
 const ROOT='0000000000000000';
 
 export function AdminApp(){
@@ -31,12 +32,13 @@ export function AdminApp(){
    </div>
    <button type="button" className="btn" disabled={busy} onClick={signOut}>Sign out</button>
   </header>
+  <MfaSecurity settingsVisible={tab==='security'}/>
   {!data?<div className="loading" style={{minHeight:240}}><span className="pulse"/></div>:
    tab===''?<Overview data={data} prowlarrStatus={prowlarrStatus}/>:
    tab==='discovery'?<Discovery settings={data.prowlarr} onVerified={setProwlarrStatus} status={prowlarrStatus}/>:
    tab==='caches'?<Caches data={data}/>:
    tab==='users'?<Users users={data.users}/>:
-   <Traces/>}
+   tab==='security'?null:tab==='history'?<SearchHistory/>:<Traces/>}
  </div>;
 }
 
@@ -55,7 +57,7 @@ function Overview({data,prowlarrStatus}:{data:Data;prowlarrStatus:string|null}){
  const{snap,error}=useTelemetry(true);
  const usedMb=data.cache.usage.payloadBytes/1e6;const pct=Math.min(100,usedMb/data.cache.policy.maxSizeMb*100);
  const pending=data.users.filter(u=>!u.mfa_enabled).length;
- const ttl=data.inventory.premiumizeLinkTtlSeconds;
+ const linkPolicies=data.inventory.providerLinkTtlSeconds;
  const stages=Object.values((snap?.timers||[]).reduce<Record<string,Timer>>((acc,t)=>{if(!acc[t.stage]||acc[t.stage].count<t.count)acc[t.stage]=t;return acc},{})).sort((a,b)=>b.p95Ms-a.p95Ms);
  const top=Math.max(1,...stages.map(s=>s.p95Ms));
  const p=prowlarrStatus?connectionLabel(prowlarrStatus):null;
@@ -74,13 +76,13 @@ function Overview({data,prowlarrStatus}:{data:Data;prowlarrStatus:string|null}){
    </a>
    <a className="card tight" href="#/caches" style={{textDecoration:'none'}}>
     <span className="eyebrow">Link retention</span>
-    <span className="tile-value">{duration(ttl)}</span>
-    <span className="small">{ttl===31536000?'Temporary expiry test':'Provider policy'}</span>
+    <span className="tile-value">{Object.keys(linkPolicies).length} providers</span>
+    <span className="small">{Object.entries(linkPolicies).map(([name,seconds])=>`${name}: ${duration(seconds)}`).join("; ")}</span>
    </a>
    <a className="card tight" href="#/users" style={{textDecoration:'none'}}>
     <span className="eyebrow">Users</span>
     <span className="tile-value">{data.users.length}</span>
-    <span className="small" style={pending?{color:'var(--warn-ink)'}:undefined}>{pending?`${pending} still need${pending===1?'s':''} to set up MFA`:'Everyone has MFA set up'}</span>
+    <span className="small" style={pending?{color:'var(--warn-ink)'}:undefined}>{pending?`${pending} without an enrolled authenticator`:'Everyone has MFA set up'}</span>
    </a>
   </section>
   <section className="card" aria-labelledby="tm-h">
@@ -111,10 +113,10 @@ function Discovery({settings,status,onVerified}:{settings:ProwlarrSettings;statu
     <input className="input" type="password" autoComplete="off" required={!settings.credentialConfigured} value={key} placeholder={settings.credentialConfigured?'••••••••••••':''} onChange={e=>setKey(e.target.value)}/></label>
    <fieldset className="group" style={{padding:16}}><legend>Search mode</legend>
     <div className="row">{(['STRUCTURED','GENERIC'] as const).map(m=><button key={m} type="button" className="preset" aria-pressed={form.mode===m} onClick={()=>setForm({...form,mode:m})}>{m==='STRUCTURED'?'Structured':'Generic'}</button>)}</div>
-    <span className="small">{form.mode==='STRUCTURED'?'Uses IMDb IDs and season/episode fields where indexers support them. Specials fall back to generic formatting.':'Searches by title text. Movies with apostrophes may also try a second spelling.'}</span>
+    <span className="small">{form.mode==='STRUCTURED'?'Uses title text with structured season and episode fields where supported. Specials use a generic text search.':'Searches by title text. Movies with apostrophes may also try a second spelling.'}</span>
    </fieldset>
    <label className="check"><input type="checkbox" checked={form.enabled} onChange={e=>setForm({...form,enabled:e.target.checked})}/>Enable discovery</label>
-   <p className="small">No automatic retries and no season-pack searches.</p>
+   <p className="small">Series discovery searches both the requested episode and its season.</p>
    <div className="row">
     <button className="btn primary" disabled={busy}>Save settings</button>
     <button type="button" className="btn" disabled={busy||!settings.credentialConfigured} onClick={()=>void run(async()=>{const r=await api<{status:string}>('/admin/prowlarr/verify','POST',{});onVerified(r.status)},'Connection checked.')}><Icon name="refresh"/>Check saved connection</button>
@@ -136,13 +138,13 @@ function Caches({data}:{data:Data}){
    <section className="card main" aria-labelledby="clr-h">
     <h2 id="clr-h" style={{fontSize:20}}>Stored caches</h2>
     <ul className="list">{inv.caches.map(c=><li key={c.id}>
-     <span className="grow">{c.name}</span><span className="num-muted">{c.storedRows.toLocaleString()} rows</span>
+     <span className="grow">{c.name}</span><span className="num-muted">{c.storedRows.toLocaleString()} rows{c.expiredRows!==null?` ? ${c.expiredRows} expired`:""}{c.payloadBytes!==null?` ? ${(c.payloadBytes/1e6).toFixed(2)} MB`:""}</span>
      <button type="button" className="btn sm" disabled={busy} onClick={()=>ask({title:`Clear ${c.name}?`,body:'This removes it for every user. It refills as people search again.',action:'Clear',danger:true,run:()=>void clear(c.id,c.name)})}>Clear…</button>
     </li>)}</ul>
-    <p className="small">Counts include expired rows waiting for cleanup. beam can’t clear the provider’s own cache.</p>
-    <button type="button" className="btn danger" style={{alignSelf:'flex-start'}} disabled={busy} onClick={()=>ask({title:'Clear every cache?',body:'Use this for a cold-request test. Every user’s next search starts from scratch.',action:'Clear all',danger:true,
-     run:()=>void run(async()=>{let n=0;for(const c of inv.caches){n+=(await api<{deletedRows:number}>('/admin/caches/'+c.id+'/clear','POST',{})).deletedRows}toast(`All caches cleared: ${n.toLocaleString()} rows removed.`)})})}>Clear all for a cold test…</button>
-    <div className="callout info"><Icon name="info" size={18}/><div>Provider links are kept for <strong>{duration(inv.premiumizeLinkTtlSeconds)}</strong>.{inv.premiumizeLinkTtlSeconds===31536000&&' This is the temporary local expiry test. The provider may expire a link sooner.'} Changing preferences or credentials still invalidates results. Clear the user torrent cache to get fresh links on the next request.</div></div>
+    <p className="small">Provider-specific rows are subsets of the all-provider rows. Counts include expired rows waiting for cleanup. beam can’t clear the provider’s own cache.</p>
+    <button type="button" className="btn danger" style={{alignSelf:'flex-start'}} disabled={busy} onClick={()=>ask({title:'Clear every cache?',body:'Removes all stored cache entries for every user. Subsequent requests may take longer while caches are rebuilt. In-progress requests may repopulate them.',action:'Clear all',danger:true,
+     run:()=>void run(async()=>{let n=0;for(const c of inv.caches){n+=(await api<{deletedRows:number}>('/admin/caches/'+c.id+'/clear','POST',{})).deletedRows}toast(`All caches cleared: ${n.toLocaleString()} rows removed.`)})})}>Clear all caches…</button>
+    <div className="callout info"><Icon name="info" size={18}/><div>Provider link retention: {Object.entries(inv.providerLinkTtlSeconds).map(([name,seconds])=>`${name}: ${duration(seconds)}`).join("; ")}. Provider URLs may expire sooner. Changing preferences or credentials still invalidates results. Clear the user torrent cache to get fresh links on the next request.</div></div>
    </section>
    <form className="card side" onSubmit={e=>{e.preventDefault();void run(async()=>{await api('/admin/metadata-cache','PUT',policy)},'Cache policy saved. Limits apply immediately.')}}>
     <h2 style={{fontSize:20}}>Metadata policy</h2>
@@ -167,14 +169,14 @@ function Users({users}:{users:User[]}){
  const{busy,run,ask,toast}=useApp();
  const[username,setUsername]=useState('');const[temp,setTemp]=useState<{user:string;password:string}|null>(null);
  return <>
-  <Hero title="Users" lede="People sign in with a temporary password, choose their own, then set up an authenticator."/>
+  <Hero title="Users" lede="People replace their temporary password, then set up an authenticator if user MFA is required."/>
   <div className="split">
    <section className="card main" aria-labelledby="ul-h">
     <h2 id="ul-h" style={{fontSize:20}}>Accounts</h2>
     {users.length===0?<p className="small">No users yet.</p>:<ul className="list">{users.map(u=><li key={u.id}>
      <span className="grow" style={{fontWeight:500}}>{u.username}</span>
      {u.change_password?<Pill tone="idle">Temporary password</Pill>:null}
-     <Pill tone={u.mfa_enabled?'good':'warn'}>{u.mfa_enabled?'MFA on':'MFA setup pending'}</Pill>
+     <Pill tone={u.mfa_enabled?'good':'warn'}>{u.mfa_enabled?'Authenticator enrolled':'No authenticator'}</Pill>
      <Menu label={`Recovery options for ${u.username}`} items={[
       {label:'Issue temporary password…',onSelect:()=>ask({title:`New temporary password for ${u.username}?`,body:'Their current password stops working and they’re signed out everywhere.',action:'Issue password',
        run:()=>void run(async()=>{const r=await api<{temporaryPassword:string}>('/admin/users/'+u.id+'/temporary-password','POST',{});setTemp({user:u.username,password:r.temporaryPassword})})})},
@@ -213,9 +215,15 @@ function Traces(){
    {snap&&<span className="small">Metadata hits {snap.cache.HIT||0} · misses {snap.cache.MISS||0}</span>}</div>
   {error&&<div className="callout bad" role="alert">{error}</div>}
   {snap&&<>
+   <section className="card"><h2 style={{fontSize:20}}>Cache and discovery activity</h2>
+    <p>Discovery in flight: {snap.discovery.inFlight} ? queued: {snap.discovery.queued} ? shared searches: {snap.discovery.coalesced}</p>
+    <p>History write failures: {snap.historyWriteFailures}</p>
+    <p>{Object.entries(snap.inFlight).filter(([,count])=>count>0).map(([stage,count])=>stage+": "+count+" active").join(" ? ")||"No active measured stages at this snapshot."}</p>
+    <ul>{snap.cacheCounters.map(c=><li key={c.cache+c.result}>{c.cache}: {c.result} {c.count}</li>)}</ul>
+   </section>
    <section className="card"><h2 style={{fontSize:20}}>Stage timings</h2>
-    <div className="table-scroll"><table className="data"><thead><tr><th>Stage</th><th>Outcome</th><th className="num">Count</th><th className="num">Mean ms</th><th className="num">p95 ms</th><th className="num">Max ms</th></tr></thead>
-     <tbody>{snap.timers.map(t=><tr key={t.stage+t.outcome}><td>{t.stage}</td><td>{t.outcome}</td><td className="num">{t.count}</td><td className="num">{t.meanMs.toFixed(1)}</td><td className="num">{t.p95Ms.toFixed(1)}</td><td className="num">{t.maxMs.toFixed(1)}</td></tr>)}</tbody></table></div>
+    <div className="table-scroll"><table className="data"><thead><tr><th>Stage</th><th>Outcome</th><th className="num">Count</th><th className="num">Mean ms</th><th className="num">Median ms</th><th className="num">p95 ms</th><th className="num">p99 ms</th><th className="num">Max ms</th></tr></thead>
+     <tbody>{snap.timers.map(t=><tr key={t.stage+t.outcome}><td>{t.stage}</td><td>{t.outcome}</td><td className="num">{t.count}</td><td className="num">{t.meanMs.toFixed(1)}</td><td className="num">{t.p50Ms.toFixed(1)}</td><td className="num">{t.p95Ms.toFixed(1)}</td><td className="num">{t.p99Ms.toFixed(1)}</td><td className="num">{t.maxMs.toFixed(1)}</td></tr>)}</tbody></table></div>
    </section>
    <section className="section">
     <h2 style={{fontSize:20}}>Recent requests</h2>
@@ -238,5 +246,32 @@ function Traces(){
      })}
    </section>
   </>}
+ </>;
+}
+
+
+type MfaPolicy={requireAdminMfa:boolean;requireUserMfa:boolean;revision:number;showReminder:boolean};
+function MfaSecurity({settingsVisible}:{settingsVisible:boolean}){
+ const{busy,run,version,toast}=useApp();
+ const[policy,setPolicy]=useState<MfaPolicy|null>(null);
+ const[adminRequired,setAdminRequired]=useState(false);
+ const[usersRequired,setUsersRequired]=useState(false);
+ useEffect(()=>{let live=true;api<MfaPolicy>('/admin/security/mfa').then(p=>{if(live){setPolicy(p);setAdminRequired(p.requireAdminMfa);setUsersRequired(p.requireUserMfa)}}).catch(e=>toast(friendly(e),'error'));return()=>{live=false}},[version,toast]);
+ if(!policy)return null;
+ const audience=!policy.requireAdminMfa&&!policy.requireUserMfa?'admin and users':!policy.requireAdminMfa?'admin':'users';
+ return <>
+  {policy.showReminder&&<aside className="callout" role="status">
+   <div className="row"><span>For improved security, enable MFA for {audience}.</span><a className="btn" href="#/security">Security settings</a>
+    <button type="button" className="btn" disabled={busy} onClick={()=>void run(async()=>{await api('/admin/security/mfa/dismiss-reminder','POST')})}>Dismiss</button></div>
+  </aside>}
+  {settingsVisible&&<section className="card">
+   <h1>Security</h1><p>Require an authenticator code when signing in. Both requirements default to off.</p>
+   <form className="form" onSubmit={e=>{e.preventDefault();void run(async()=>{await api('/admin/security/mfa','PUT',{requireAdminMfa:adminRequired,requireUserMfa:usersRequired})},'MFA policy saved. Accounts affected by the change must sign in again.')}}>
+    <label><input type="checkbox" checked={adminRequired} onChange={e=>setAdminRequired(e.target.checked)}/> Require MFA for the admin</label>
+    <label><input type="checkbox" checked={usersRequired} onChange={e=>setUsersRequired(e.target.checked)}/> Require MFA for all users</label>
+    <p className="small">Changing a requirement signs out accounts with that role. Enabling it requires enrolment or verification on their next login. Disabling it skips MFA but keeps existing authenticators for later reuse. Users without an authenticator must enrol before using their addon when user MFA is required.</p>
+    <button className="btn primary" disabled={busy||(adminRequired===policy.requireAdminMfa&&usersRequired===policy.requireUserMfa)}>Save security settings</button>
+   </form>
+  </section>}
  </>;
 }

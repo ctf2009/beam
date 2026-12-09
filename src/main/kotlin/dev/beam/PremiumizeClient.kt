@@ -1,4 +1,6 @@
 package dev.beam
+
+import dev.beam.matching.*
 import org.springframework.stereotype.Component
 import java.net.URI
 import java.net.http.HttpClient
@@ -16,8 +18,6 @@ interface PremiumizeApi {
 }
 
 data class CacheAvailability(val status:String,val hashes:Set<String> = emptySet())
-// Deliberately no generated toString: provider links are private bearer-like values.
-class ProviderFile(val path:String,val size:Long,val link:String)
 class ProviderFiles(val status:String,val files:List<ProviderFile> = emptyList())
 @Component
 class PremiumizeClient:PremiumizeApi {

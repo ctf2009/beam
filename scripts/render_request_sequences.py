@@ -1,4 +1,4 @@
-﻿"""Render the three proposed request walkthroughs for BookStack; no Mermaid dependency."""
+"""Render the three proposed request walkthroughs for BookStack; no Mermaid dependency."""
 from pathlib import Path
 import textwrap
 from PIL import Image, ImageDraw, ImageFont
@@ -74,6 +74,28 @@ def render(kind):
             (1,1,'Apply file size, quality preferences and result caps'),
             (1,2,'User Torrent Cache: encrypted A/D streams for this episode'),
             (1,0,'Return two streams for S01E02')]
+    if pack:
+        rows = [
+            (0,1,'Request S01E02: tt0944947:1:2'),
+            (1,1,'Authenticate; load user configuration'),
+            (1,2,'User Torrent Cache; then Torrent Cache'), (2,1,'Both MISS'),
+            (1,2,'IMDb Metadata Cache: parent and episode'), (2,1,'MISS'),
+            (1,3,'Get series metadata'), (3,1,'Series and episode list'),
+            (1,2,'Save metadata; retain episode identities'),
+            (1,2,'Indexer Cache: episode and season queries'), (2,1,'MISS'),
+            (1,4,'Episode + season searches (example)'), (4,1,'A/B packs, C single episode, D uncached'),
+            (1,2,'Save candidates per query'),
+            (1,1,'Validate series; admit eligible packs; deduplicate hashes'),
+            (1,5,'One cache/check: hashes A, B, C, D'), (5,1,'A/B/C cached; skip D'),
+            (1,5,'Three directdl calls: one each for A, B, C'),
+            (5,1,'File lists and current-user links'),
+            (1,1,'Parse every file; validate series and episode identity'),
+            (1,1,'Accumulate episode map across all processed hashes'),
+            (1,1,'E01: A/B; E02: A/B/C; E03: A/B'),
+            (1,2,'For each episode: Torrent Cache facts (no links)'),
+            (1,1,'Per episode: filters, deduplication, ordering and cap'),
+            (1,2,'For each episode: User Torrent Cache private streams'),
+            (1,0,'Return S01E02 only: A and C (B exceeds 2 GB)')]
     height = 210 + len(rows)*105 + 130
     im = Image.new('RGB', (1780,height), '#ffffff')
     d = ImageDraw.Draw(im)
@@ -109,7 +131,7 @@ def render(kind):
         bb=d.multiline_textbbox((tx,y-18-len(lines)*12),txt,font=small,anchor='mm',align='center',spacing=3)
         d.rectangle((bb[0]-5,bb[1]-3,bb[2]+5,bb[3]+2),fill='white')
         d.multiline_text((tx,y-18-len(lines)*12),txt,font=small,anchor='mm',align='center',spacing=3,fill=col)
-    note = 'Shared Torrent Cache: no links. User Torrent Cache: encrypted links; provider TTL (local test: 365 days).' if movie else ('Implemented single episodes: shared facts have no links; private links are encrypted. Provider encapsulation is deferred.' if kind == 'single-episode' else 'Beam caches are local shared content storage. Credentials and fresh links stay outside these caches.')
+    note = 'Shared Torrent Cache: no links. User Torrent Cache: encrypted links; provider TTL (local test: 365 days).' if movie else ('Implemented single episodes: shared facts have no links; private links are encrypted. Provider encapsulation is deferred.' if kind == 'single-episode' else 'Shared Torrent Cache: no links. User Torrent Cache: encrypted links for the requesting configuration.')
     d.text((35,height-85),note,font=small,fill='#465b69')
     footer = 'Movie playback is implemented. Cache shortcuts, spelling variants and validation fallback are explained below.' if movie else ('Single-episode playback is implemented. No season-pack search, selection or cross-episode indexing.' if kind == 'single-episode' else 'Cache-hit shortcuts and failure paths are explained below the diagram. Season-pack playback remains proposed.')
     d.text((35,height-50),footer,font=small,fill='#465b69')

@@ -59,7 +59,7 @@ function Addons({configs,providers}:{configs:Config[]|null;providers:Provider[]}
   <section className="hero">
    <div className="hero-text">
     <h1>Your addons</h1>
-    <p className="lede">Each configuration is its own Stremio addon. Movies and single episodes play from cached files only. Season packs aren’t supported yet.</p>
+    <p className="lede">Each configuration is a Stremio addon with its own provider and filters. beam finds cached movies and episodes, including episodes in supported season packs.</p>
    </div>
    <a className="btn primary lg" href="#/config/new"><Icon name="plus"/>New configuration</a>
   </section>
@@ -96,8 +96,8 @@ function ConfigCard({c,providerName}:{c:Config;providerName:string}){
 
   {links&&<div className="install">
    {links.lanManifestUrl&&<div className="tabs" role="tablist" aria-label="Install on">
-    <button type="button" role="tab" aria-selected={tab==='main'} onClick={()=>{setTab('main');setReveal(false)}}>{insecure?'This network · HTTP':'This device · HTTPS'}</button>
-    <button type="button" role="tab" aria-selected={tab==='lan'} onClick={()=>{setTab('lan');setReveal(false)}}>TV on home Wi‑Fi · HTTP</button>
+    <button type="button" role="tab" aria-selected={tab==='main'} onClick={()=>{setTab('main');setReveal(false)}}>{insecure?'HTTP':'HTTPS'}</button>
+    <button type="button" role="tab" aria-selected={tab==='lan'} onClick={()=>{setTab('lan');setReveal(false)}}>Alternative HTTP URL</button>
    </div>}
    <div className="row">
     <code className={'urlbox'+(reveal?' revealed':'')}>{reveal?url:maskUrl(url)}</code>
@@ -105,7 +105,7 @@ function ConfigCard({c,providerName}:{c:Config;providerName:string}){
     <button type="button" className="btn" onClick={async()=>{if(await copyText(url))toast('Link copied. Keep it private.');else{setReveal(true);toast('Copy isn’t available here. Select the link and copy it manually.','error')}}}><Icon name="copy"/>Copy</button>
    </div>
    <span className="small">{tab==='lan'
-    ?'Paste this into Stremio’s addon field on the TV. No Tailscale needed. It travels unencrypted on your home network, so keep it private.'
+    ?'Paste this URL into Stremio on a device that can reach the configured address. This URL uses unencrypted HTTP and contains your beam key. Keep it private.'
     :links.installUrl?'This link contains your beam key. Keep it private.':'Paste the full link into Stremio’s addon field. It contains your beam key, so keep it private.'}</span>
   </div>}
 
@@ -121,6 +121,7 @@ function ConfigCard({c,providerName}:{c:Config;providerName:string}){
    <button type="button" className="btn" disabled={busy} onClick={verify}>{broken?'Check again':'Check connection'}</button>
    <span className="push"><Menu label={`More actions for ${c.name}`} items={[
     ...(links?[{label:'Hide install link',onSelect:()=>{setLinks(null);setReveal(false)}}]:[]),
+    {label:'Refresh cached links',onSelect:()=>void run(async()=>{await api('/configurations/'+c.id+'/refresh-streams','POST')},'Cached links invalidated. Reopen the title in Stremio to request fresh links.')},
     {label:'Edit configuration',onSelect:()=>{window.location.hash='/config/'+c.id}},
     {label:'Delete…',danger:true,onSelect:()=>ask({title:`Delete “${c.name}”?`,body:'Its addon link stops working straight away. Remove it from Stremio too.',action:'Delete',danger:true,
      run:()=>void run(async()=>{await api('/configurations/'+c.id,'DELETE')},'Configuration deleted.')})}
@@ -192,6 +193,10 @@ function ConfigEditor({config,missing,providers,done}:{config:Config|null;missin
      <div className="fields-2">
       <label className="field">Name<input className="input" required maxLength={80} value={name} placeholder="Living room TV" onChange={e=>setName(e.target.value)}/></label>
       <label className="field">Provider<select className="select" required value={providerId} onChange={e=>{setProviderId(e.target.value);setKey('')}}>{providers.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+      {providerId==='torbox'&&<>
+       <p className="note">TorBox playback URLs can contain your TorBox API key and are sent to your Stremio client. beam encrypts cached playback URLs at rest and keeps them private to your user and configuration. Keep playback URLs private; encryption in beam does not hide the key from your player.</p>
+       <p className="note">Cached torrents may be added to your TorBox account; beam never queues uncached downloads. Cached link retention is set by the administrator. TorBox may expire links sooner.</p>
+      </>}
      </div>
      <label className="field">Provider API key
       {!keyRequired&&<span className="hint">Saved and encrypted. Leave blank to keep it.</span>}
@@ -235,10 +240,10 @@ function ConfigEditor({config,missing,providers,done}:{config:Config|null;missin
 }
 
 function Account(){
- const{busy,run,ask}=useApp();
+ const{busy,run,ask,session}=useApp();
  const[newPassword,setNewPassword]=useState('');
  return <>
-  <section className="hero"><div className="hero-text"><h1>Account &amp; security</h1><p className="lede">Sensitive changes ask for your password and a fresh authenticator code.</p></div></section>
+  <section className="hero"><div className="hero-text"><h1>Account &amp; security</h1><p className="lede">Sensitive changes require recent password authentication{session.account?.mfaRequired?' and an authenticator code':''}.</p></div></section>
   <div className="grid-tiles">
    <div className="card tight">
     <span className="eyebrow">beam key</span>
@@ -253,7 +258,7 @@ function Account(){
    </form>
    <div className="card tight">
     <span className="eyebrow">Authenticator</span>
-    <Pill tone="good">Enabled</Pill>
+    <Pill tone={session.account?.mfaRequired?"good":"idle"}>{session.account?.mfaRequired?"Required":"Not required by the administrator"}</Pill>
     <p className="small">Lost your device? Ask the administrator to reset it.</p>
    </div>
   </div>

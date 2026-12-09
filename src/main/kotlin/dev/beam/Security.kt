@@ -27,7 +27,7 @@ class SecurityConfig {
     fun noDefaultUsers():org.springframework.security.core.userdetails.UserDetailsService =
         org.springframework.security.core.userdetails.UserDetailsService { throw org.springframework.security.core.userdetails.UsernameNotFoundException("Not available") }
     @Bean
-    fun chain(http:HttpSecurity,store:Store,lanAddon:LanAddonAccess,transport:TransportPolicy):SecurityFilterChain {
+    fun chain(http:HttpSecurity,store:Store,lanAddon:LanAddonAccess,transport:TransportPolicy,mfaPolicy:MfaPolicy):SecurityFilterChain {
         http.csrf{it.csrfTokenRepository(HttpSessionCsrfTokenRepository())
             .csrfTokenRequestHandler(XorCsrfTokenRequestAttributeHandler()).ignoringRequestMatchers("/addon/**")}
         http.authorizeHttpRequests{it
@@ -51,18 +51,17 @@ class SecurityConfig {
                     problem(res,404,"NOT_FOUND");return
                 }
                 if(req.requestURI.startsWith("/api/") && req.method !in setOf("GET","HEAD","OPTIONS")){
-                    val expected=transport.publicUrl
                     val origin=req.getHeader("Origin") ?: req.getHeader("Referer")?.let{
                         try{java.net.URI(it).let{u->u.scheme+"://"+u.rawAuthority}}catch(_:Exception){"invalid"}
                     }
-                    if(origin!=null && origin!=expected){problem(res,403,"ORIGIN_DENIED");return}
+                    if(origin!=null && !transport.acceptsOrigin(origin)){problem(res,403,"ORIGIN_DENIED");return}
                 }
                 val session=req.getSession(false);val state=session?.getAttribute("login") as? LoginState
                 if(state!=null){
                     val a=store.account(state.id)
                     val life=if(state.stage=="AUTHENTICATED")43200000L else 600000L
                     if(a==null || a.epoch!=state.epoch || System.currentTimeMillis()-state.started>life)session.invalidate()
-                    else if(state.stage=="AUTHENTICATED" && !a.changePassword && a.mfaSecret!=null){
+                    else if(state.stage=="AUTHENTICATED" && !a.changePassword && mfaPolicy.permitsSession(a,state)){
                         SecurityContextHolder.getContext().authentication=UsernamePasswordAuthenticationToken(a.id,null,listOf(SimpleGrantedAuthority("ROLE_"+a.role)))
                     }
                 }

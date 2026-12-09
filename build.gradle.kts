@@ -3,14 +3,28 @@ plugins {
 	kotlin("plugin.spring") version "2.4.21"
 	id("org.springframework.boot") version "4.2.0"
 	id("io.spring.dependency-management") version "1.1.7"
+	id("org.graalvm.buildtools.native") version "1.1.20" apply false
 }
 
 group = "dev.beam"
 version = "0.1.0"
 
+if (providers.gradleProperty("beamNative").getOrElse("false").toBoolean()) {
+    apply(plugin = "org.graalvm.buildtools.native")
+    extensions.configure<org.graalvm.buildtools.gradle.dsl.GraalVMExtension> {
+        // JVM tests use Mockito; native acceptance exercises the binary via scripts/test-native.py.
+        testSupport.set(false)
+        binaries.named("main") {
+            imageName.set("beam")
+            buildArgs.add("-march=compatibility")
+            buildArgs.addAll("-J-Xmx6g", "--parallelism=4")
+        }
+    }
+}
+
 java {
 	toolchain {
-		languageVersion = JavaLanguageVersion.of(21)
+		languageVersion = JavaLanguageVersion.of(providers.gradleProperty("beamJavaVersion").getOrElse("21").toInt())
 	}
 }
 
@@ -19,6 +33,7 @@ repositories {
 }
 
 dependencies {
+	implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
 	implementation("org.springframework.boot:spring-boot-starter-actuator")
 	implementation("io.opentelemetry:opentelemetry-sdk")
 	implementation("org.xerial:sqlite-jdbc:3.54.1.0")

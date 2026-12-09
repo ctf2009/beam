@@ -1,0 +1,209 @@
+{
+  "limits": {
+    "cpus": 2,
+    "containerMemoryMiB": 768,
+    "maxHeapMiB": 256
+  },
+  "method": "Fresh process to verified HTTPS session 200; 25ms polling; RSS after 2s idle; alternating order; OS caches not flushed",
+  "javaVersion": "openjdk version \"21.0.13.1\" 2026-11-17 LTS\nOpenJDK Runtime Environment Temurin-21.0.13.1+2 (build 21.0.13.1+2-LTS)\nOpenJDK 64-Bit Server VM Temurin-21.0.13.1+2 (build 21.0.13.1+2-LTS, mixed mode, sharing)",
+  "hashes": {
+    "native": "c6f55538ea35d5fad366dea285f3254e7a50a56b027546040636e060d5075cb4",
+    "jar": "14e09c451eb09e7451dbbf4527d812133a99997dacc0f32a007ea1d32bfb6562"
+  },
+  "summary": {
+    "empty": {
+      "native": {
+        "samples": 5,
+        "medianSeconds": 1.1048,
+        "minSeconds": 0.8232,
+        "maxSeconds": 1.1996,
+        "medianIdleRssMiB": 186.06
+      },
+      "jvm": {
+        "samples": 5,
+        "medianSeconds": 8.3855,
+        "minSeconds": 7.9184,
+        "maxSeconds": 8.6889,
+        "medianIdleRssMiB": 275.62
+      }
+    },
+    "existing": {
+      "native": {
+        "samples": 5,
+        "medianSeconds": 0.7999,
+        "minSeconds": 0.6682,
+        "maxSeconds": 1.018,
+        "medianIdleRssMiB": 184.92
+      },
+      "jvm": {
+        "samples": 5,
+        "medianSeconds": 8.141,
+        "minSeconds": 8.0568,
+        "maxSeconds": 8.6541,
+        "medianIdleRssMiB": 276.7
+      }
+    }
+  },
+  "samples": [
+    {
+      "runtime": "native",
+      "iteration": 0,
+      "database": "empty",
+      "httpsReadySeconds": 1.1048,
+      "idleRssMiB": 186.63,
+      "springStartedLine": "2026-12-09T12:16:23.844Z  INFO 8 --- [beam] [           main] dev.beam.BeamApplicationKt               : Started BeamApplicationKt in 1.086 seconds (process running for 1.093)"
+    },
+    {
+      "runtime": "jvm",
+      "iteration": 0,
+      "database": "empty",
+      "httpsReadySeconds": 8.6889,
+      "idleRssMiB": 275.16,
+      "springStartedLine": "2026-12-09T12:16:33.901Z  INFO 41 --- [beam] [           main] dev.beam.BeamApplicationKt               : Started BeamApplicationKt in 6.967 seconds (process running for 7.962)"
+    },
+    {
+      "runtime": "native",
+      "iteration": 0,
+      "database": "existing",
+      "httpsReadySeconds": 1.018,
+      "idleRssMiB": 185.71,
+      "springStartedLine": "2026-12-09T12:16:38.072Z  INFO 88 --- [beam] [           main] dev.beam.BeamApplicationKt               : Started BeamApplicationKt in 0.97 seconds (process running for 0.987)"
+    },
+    {
+      "runtime": "jvm",
+      "iteration": 0,
+      "database": "existing",
+      "httpsReadySeconds": 8.0627,
+      "idleRssMiB": 275.29,
+      "springStartedLine": "2026-12-09T12:16:47.161Z  INFO 121 --- [beam] [           main] dev.beam.BeamApplicationKt               : Started BeamApplicationKt in 6.233 seconds (process running for 7.021)"
+    },
+    {
+      "runtime": "jvm",
+      "iteration": 1,
+      "database": "empty",
+      "httpsReadySeconds": 8.3678,
+      "idleRssMiB": 275.62,
+      "springStartedLine": "2026-12-09T12:16:58.228Z  INFO 168 --- [beam] [           main] dev.beam.BeamApplicationKt               : Started BeamApplicationKt in 6.536 seconds (process running for 7.466)"
+    },
+    {
+      "runtime": "native",
+      "iteration": 1,
+      "database": "empty",
+      "httpsReadySeconds": 1.1996,
+      "idleRssMiB": 186.06,
+      "springStartedLine": "2026-12-09T12:17:02.817Z  INFO 215 --- [beam] [           main] dev.beam.BeamApplicationKt               : Started BeamApplicationKt in 1.153 seconds (process running for 1.169)"
+    },
+    {
+      "runtime": "jvm",
+      "iteration": 1,
+      "database": "existing",
+      "httpsReadySeconds": 8.2133,
+      "idleRssMiB": 280.09,
+      "springStartedLine": "2026-12-09T12:17:12.528Z  INFO 248 --- [beam] [           main] dev.beam.BeamApplicationKt               : Started BeamApplicationKt in 6.463 seconds (process running for 7.512)"
+    },
+    {
+      "runtime": "native",
+      "iteration": 1,
+      "database": "existing",
+      "httpsReadySeconds": 0.6682,
+      "idleRssMiB": 184.58,
+      "springStartedLine": "2026-12-09T12:17:16.302Z  INFO 295 --- [beam] [           main] dev.beam.BeamApplicationKt               : Started BeamApplicationKt in 0.626 seconds (process running for 0.652)"
+    },
+    {
+      "runtime": "native",
+      "iteration": 2,
+      "database": "empty",
+      "httpsReadySeconds": 0.8232,
+      "idleRssMiB": 201.62,
+      "springStartedLine": "2026-12-09T12:17:19.193Z  INFO 328 --- [beam] [           main] dev.beam.BeamApplicationKt               : Started BeamApplicationKt in 0.803 seconds (process running for 0.811)"
+    },
+    {
+      "runtime": "jvm",
+      "iteration": 2,
+      "database": "empty",
+      "httpsReadySeconds": 8.4647,
+      "idleRssMiB": 276.95,
+      "springStartedLine": "2026-12-09T12:17:28.834Z  INFO 361 --- [beam] [           main] dev.beam.BeamApplicationKt               : Started BeamApplicationKt in 6.592 seconds (process running for 7.503)"
+    },
+    {
+      "runtime": "native",
+      "iteration": 2,
+      "database": "existing",
+      "httpsReadySeconds": 0.8278,
+      "idleRssMiB": 184.83,
+      "springStartedLine": "2026-12-09T12:17:33.168Z  INFO 408 --- [beam] [           main] dev.beam.BeamApplicationKt               : Started BeamApplicationKt in 0.799 seconds (process running for 0.804)"
+    },
+    {
+      "runtime": "jvm",
+      "iteration": 2,
+      "database": "existing",
+      "httpsReadySeconds": 8.0568,
+      "idleRssMiB": 283.71,
+      "springStartedLine": "2026-12-09T12:17:42.537Z  INFO 441 --- [beam] [           main] dev.beam.BeamApplicationKt               : Started BeamApplicationKt in 6.554 seconds (process running for 7.27)"
+    },
+    {
+      "runtime": "jvm",
+      "iteration": 3,
+      "database": "empty",
+      "httpsReadySeconds": 8.3855,
+      "idleRssMiB": 273.12,
+      "springStartedLine": "2026-12-09T12:17:53.551Z  INFO 488 --- [beam] [           main] dev.beam.BeamApplicationKt               : Started BeamApplicationKt in 6.863 seconds (process running for 7.709)"
+    },
+    {
+      "runtime": "native",
+      "iteration": 3,
+      "database": "empty",
+      "httpsReadySeconds": 1.1724,
+      "idleRssMiB": 185.33,
+      "springStartedLine": "2026-12-09T12:17:57.847Z  INFO 535 --- [beam] [           main] dev.beam.BeamApplicationKt               : Started BeamApplicationKt in 1.129 seconds (process running for 1.149)"
+    },
+    {
+      "runtime": "jvm",
+      "iteration": 3,
+      "database": "existing",
+      "httpsReadySeconds": 8.141,
+      "idleRssMiB": 270.68,
+      "springStartedLine": "2026-12-09T12:18:07.537Z  INFO 568 --- [beam] [           main] dev.beam.BeamApplicationKt               : Started BeamApplicationKt in 6.707 seconds (process running for 7.541)"
+    },
+    {
+      "runtime": "native",
+      "iteration": 3,
+      "database": "existing",
+      "httpsReadySeconds": 0.7861,
+      "idleRssMiB": 184.92,
+      "springStartedLine": "2026-12-09T12:18:11.322Z  INFO 615 --- [beam] [           main] dev.beam.BeamApplicationKt               : Started BeamApplicationKt in 0.762 seconds (process running for 0.768)"
+    },
+    {
+      "runtime": "native",
+      "iteration": 4,
+      "database": "empty",
+      "httpsReadySeconds": 0.9265,
+      "idleRssMiB": 184.8,
+      "springStartedLine": "2026-12-09T12:18:14.290Z  INFO 648 --- [beam] [           main] dev.beam.BeamApplicationKt               : Started BeamApplicationKt in 0.904 seconds (process running for 0.912)"
+    },
+    {
+      "runtime": "jvm",
+      "iteration": 4,
+      "database": "empty",
+      "httpsReadySeconds": 7.9184,
+      "idleRssMiB": 284.93,
+      "springStartedLine": "2026-12-09T12:18:23.759Z  INFO 681 --- [beam] [           main] dev.beam.BeamApplicationKt               : Started BeamApplicationKt in 6.533 seconds (process running for 7.358)"
+    },
+    {
+      "runtime": "native",
+      "iteration": 4,
+      "database": "existing",
+      "httpsReadySeconds": 0.7999,
+      "idleRssMiB": 184.96,
+      "springStartedLine": "2026-12-09T12:18:27.617Z  INFO 728 --- [beam] [           main] dev.beam.BeamApplicationKt               : Started BeamApplicationKt in 0.772 seconds (process running for 0.778)"
+    },
+    {
+      "runtime": "jvm",
+      "iteration": 4,
+      "database": "existing",
+      "httpsReadySeconds": 8.6541,
+      "idleRssMiB": 276.7,
+      "springStartedLine": "2026-12-09T12:18:37.784Z  INFO 761 --- [beam] [           main] dev.beam.BeamApplicationKt               : Started BeamApplicationKt in 7.051 seconds (process running for 8.021)"
+    }
+  ]
+}

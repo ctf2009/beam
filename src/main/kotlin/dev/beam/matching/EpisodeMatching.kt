@@ -1,4 +1,6 @@
-package dev.beam
+package dev.beam.matching
+
+import dev.beam.*
 
 import org.springframework.stereotype.Component
 

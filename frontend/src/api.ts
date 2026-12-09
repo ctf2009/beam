@@ -1,10 +1,10 @@
-export type Session={stage:string;authenticated:boolean;account?:{id:string;username:string;role:string};csrf?:{headerName:string;token:string};security?:{insecureHttp:boolean}};
+export type Session={stage:string;authenticated:boolean;account?:{id:string;username:string;role:string;mfaRequired:boolean};csrf?:{headerName:string;token:string};security?:{insecureHttp:boolean}};
 export type Config={id:string;name:string;provider:string;maxFileSizeBytes:number|null;excludedSources:string[];excludedResolutions:string[];maxStreamsPerResolution:number;connectionStatus:string;checkedAt?:number|null};
 export type Provider={id:string;name:string};
 export type User={id:string;username:string;mfa_enabled:number;change_password:number};
 export type CachePolicy={maxSizeMb:number;maxEntries:number;ttlSeconds:number;movieTtlSeconds:number;retrySeconds:number};
 export type CacheUsage={titles:number;episodes:number;entries:number;payloadBytes:number;retryRecords:number;databaseBytes:number;reusableDatabaseBytes:number};
-export type CacheInventory={caches:{id:string;name:string;storedRows:number}[];premiumizeLinkTtlSeconds:number};
+export type CacheInventory={caches:{id:string;name:string;storedRows:number;expiredRows:number|null;payloadBytes:number|null}[];premiumizeLinkTtlSeconds:number;providerLinkTtlSeconds:Record<string,number>};
 export type ProwlarrSettings={baseUrl:string;credentialConfigured:boolean;enabled:boolean;mode:'GENERIC'|'STRUCTURED'};
 export type Links={manifestUrl:string;installUrl?:string;lanManifestUrl?:string};
 
@@ -43,6 +43,7 @@ const messages:Record<string,string>={
  INVALID_PROWLARR_URL:'That Prowlarr address isn’t valid. Include http:// or https:// and the port.',
  INVALID_PROWLARR_KEY:'That Prowlarr API key isn’t valid.',
  PROWLARR_KEY_REQUIRED:'Enter the Prowlarr API key.',
+ INVALID_HISTORY_POLICY:'Choose 1 to 90 days and 100 to 100,000 history entries.',
  INVALID_CACHE_POLICY:'One of the cache limits is out of range.',
  UNKNOWN_CACHE:'That cache no longer exists. Reload and try again.',
  ORIGIN_DENIED:'beam blocked a request from an unexpected origin. Reload the page and try again.',

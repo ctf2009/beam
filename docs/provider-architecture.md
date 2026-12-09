@@ -1,5 +1,15 @@
 # Provider and playback architecture
 
+Local extension, 2 December 2026 (tested and deployed on 2 December 2026): `ContentMatcher.selectAll` returns
+validated files with matched episode metadata. `SeasonPackValidation` handles explicit
+single-season packs. Discovery searches episode then season with separate Indexer Cache
+entries; metadata supplies at most 200 known season episodes. Premiumize groups matches by
+full episode ID across processed hashes, filters/presents each group and writes absent or stale
+episode entries through provider-owned caches. Fresh entries retain their existing TTL.
+Partial upstream failures prevent new assembled writes. Only requested-episode streams are
+returned. See [the full walkthrough](flow-season-pack.html) for limits, examples and tests.
+The baseline below describes the earlier individual-file path; the extension now handles packs. Clairic remains unimplemented.
+
 Provider refactor deployed locally on 1 December 2026, including the Cinemeta redirect fix. This document describes the running implementation.
 
 ## The boundary Beam calls
@@ -116,3 +126,31 @@ Tests exercise the public addon/configuration path with a synthetic alternative 
 
 The refactor does not implement packs, new providers, cached_at timestamps, extra cache LRU/capacity policies, link-failure recovery or a new parser. Native compilation remains separate work. Deployment is complete; scripted API and partial media retrieval checks passed. Full client playback remains separate acceptance.
 
+
+## Stremio result naming and layout (deployed 2 December 2026)
+
+Heading: movie title or episode name from metadata plus ` | Resolution` when known. Series names are omitted. If the episode name is missing, use `Episode`. Episodes prefix the details line with `S01E03` and a middle-dot separator. Details: known source, codec and decimal GB size to two decimal places, separated by middle dots. Unknown source/codec and unknown resolution are omitted, without empty separators. Bottom line: actual selected basename, with no folders or added label. Stremio controls wrapping.
+
+Resolution, source and codec are parsed from the filename with compatible release-name fallback; movie abbreviation matching may also use folder facts. Size comes from the provider, readable title from Cinemeta metadata. No video-content inspection is performed. Missing episode names are not invented.
+
+Real response example for `tt44974627:1:3`:
+
+```text
+It's OK to Be Kei | 1080p
+S01E03 · H.265 · 1.15 GB
+The.Grand.Tour.2026.S01E03.1080p.HEVC.x265-MeGusta.mkv
+```
+
+The source field is absent because it was unknown. The heading maps to `name`; details and filename map to `description`, separated by a newline. `behaviorHints.filename` contains the same basename, and `videoSize` contains the actual bytes. Playback URL remains separate and private. Assembled response cache version is `streams-v8`; older descriptions are rebuilt. Shared caches and filtering are unchanged by this display rule.
+
+
+## TorBox implementation - 7 December 2026
+
+TorBox implements the existing StreamProvider contract as a separate configuration/install.
+TorBoxClient owns strict API response validation and process-local rate budgeting.
+TorBoxStreamProvider owns cached-only account attachment, fresh inventory validation,
+common matching, preference filtering before link generation, and provider-scoped caches.
+FileDescriptor is the link-free matching input; ProviderFile adds a resolved private URL.
+TorBox account mappings and playback links are encrypted and isolated by user/configuration.
+See [TorBox provider reference](https://bookstack.example-tailnet.ts.net/link/492) for requests,
+response examples, rendered sequence, limits and outstanding real-account acceptance.

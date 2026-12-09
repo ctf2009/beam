@@ -15,10 +15,12 @@ import org.springframework.core.Ordered
 @Component
 class TransportPolicy(
     @Value("\${beam.allow-insecure-http:false}") val insecureHttp:Boolean=false,
-    @Value("\${beam.public-url}") configuredUrl:String
+    @Value("\${beam.public-url}") configuredUrl:String,
+    @Value("\${beam.additional-ui-origins:}") configuredOrigins:String=""
 ) {
     val publicUrl=configuredUrl.trimEnd('/')
     val cookieName=if(insecureHttp) "BEAM_SESSION_HTTP" else "__Host-BEAM_SESSION"
+    val additionalOrigins=configuredOrigins.split(',').map{it.trim().trimEnd('/')}.filter{it.isNotEmpty()}.toSet()
     init {
         val uri=URI(publicUrl)
         require(!uri.host.isNullOrBlank() && uri.userInfo==null && uri.rawQuery==null &&
@@ -28,7 +30,14 @@ class TransportPolicy(
         require(uri.scheme==if(insecureHttp) "http" else "https") {
             "BEAM_PUBLIC_URL must use HTTPS unless BEAM_ALLOW_INSECURE_HTTP=true; HTTP-only mode requires an HTTP URL"
         }
+        additionalOrigins.forEach { origin ->
+            val extra=URI(origin)
+            require(extra.scheme=="https" && !extra.host.isNullOrBlank() && extra.userInfo==null &&
+                extra.rawQuery==null && extra.rawFragment==null && extra.path.isEmpty() &&
+                (extra.port==-1 || extra.port in 1..65535)) { "Additional UI origins must be explicit HTTPS origins" }
+        }
     }
+    fun acceptsOrigin(origin:String)=origin==publicUrl || origin in additionalOrigins
     fun expiredCookie()="$cookieName=; Path=/;"+(if(insecureHttp) "" else " Secure;")+" HttpOnly; SameSite=Lax; Max-Age=0"
 }
 

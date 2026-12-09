@@ -1,5 +1,7 @@
 package dev.beam
 
+import dev.beam.matching.*
+
 import org.springframework.stereotype.Service
 
 enum class SearchMode { GENERIC, STRUCTURED }
@@ -7,8 +9,10 @@ data class DiscoveryQuery(val type: String, val imdbId: String, val title: Strin
     val year: Int?, val season: Int? = null, val episode: Int? = null)
 data class SearchPlan(val type: String, val query: String, val category: Int,
     val mode: SearchMode, val reason: String? = null)
+/** Upstream assertions, not proof of a match. Never inferred from the search request. */
+data class ReleaseEvidence(val imdbId:String? = null,val publishedAt:String? = null)
 data class ReleaseCandidate(val source: String, val indexerId: Int?, val rawTitle: String,
-    val packageSizeBytes: Long?, val infoHash: String?)
+    val packageSizeBytes: Long?, val infoHash: String?,val evidence:ReleaseEvidence? = null)
 data class DiscoveryResult(val status: String, val candidates: List<ReleaseCandidate> = emptyList(),
     val mode: SearchMode? = null, val reason: String? = null, val truncated: Boolean = false,
     val complete: Boolean = true)
@@ -43,6 +47,7 @@ class ProwlarrStructuredQueryStrategy: ProwlarrQueryStrategy {
 
 @Service
 class DiscoveryService(private val source: SearchSource) {
+    fun search(query:DiscoveryQuery)=source.search(query)
     fun discover(request: VideoRequest, metadata: MetadataResolution): DiscoveryResult {
         if(metadata.status!=ResolutionStatus.FOUND || metadata.title==null)
             return DiscoveryResult("METADATA_UNAVAILABLE")

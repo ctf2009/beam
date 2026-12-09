@@ -1,5 +1,7 @@
 package dev.beam
 
+import dev.beam.matching.*
+
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -56,11 +58,13 @@ class MetadataTests {
         val first=resolver.resolve(request(2))
         assertEquals(ResolutionStatus.FOUND,first.status)
         assertEquals("The Kingsroad",first.episode!!.title)
+        assertEquals(setOf(1,2),first.seasonEpisodes.map { it.episode }.toSet())
         assertEquals("Game of Thrones",first.title!!.title)
         assertEquals(2019,first.title.endYear)
         assertFalse(first.cacheHit)
         val next=resolver.resolve(request(1))
         assertTrue(next.cacheHit)
+        assertEquals(first.seasonEpisodes,next.seasonEpisodes)
         assertEquals("Winter Is Coming",next.episode!!.title)
         assertEquals(1,store.jdbc.queryForObject("SELECT count(*) FROM metadata_titles",Int::class.java))
         assertEquals(3,store.jdbc.queryForObject("SELECT count(*) FROM metadata_episodes",Int::class.java))

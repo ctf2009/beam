@@ -1,5 +1,7 @@
 package dev.beam
 
+import dev.beam.matching.*
+
 import org.springframework.stereotype.Component
 import org.springframework.stereotype.Service
 import org.springframework.beans.factory.annotation.Value
@@ -77,6 +79,12 @@ class MetadataCache(private val store: Store,
         "SELECT * FROM metadata_episodes WHERE video_id=?", { r, _ ->
             readEpisode(r)
         }, videoId).firstOrNull()
+    @Synchronized fun seasonEpisodes(title:TitleMetadata, season:Int, now:Long):List<EpisodeMetadata> {
+        val parent=title(MetadataKey(title.imdbId,"series"))?:return emptyList()
+        if(parent.title!=title || parent.expiresAt<=now)return emptyList()
+        return store.jdbc.query("SELECT * FROM metadata_episodes WHERE series_imdb_id=? AND season=? AND episode>0 ORDER BY episode LIMIT 200",
+            { r,_ -> readEpisode(r) },title.imdbId,season)
+    }
     private fun readEpisode(r: ResultSet) = EpisodeMetadata(r.getString("video_id"),r.getString("series_imdb_id"),r.getInt("season"),r.getInt("episode"),r.getString("title"),r.getString("released_at"))
 
     /** Parent and episode are read consistently with eviction; no network work holds this monitor. */
@@ -199,7 +207,8 @@ class MetadataResolver(private val cache: MetadataCache, adapters: List<Metadata
         val (parent,episode) = cache.lookup(request,adapter.source,now)
         val fresh = parent != null && parent.expiresAt > now && parent.title.source == adapter.source
         if (fresh && (request.key.type == "movie" || episode != null))
-            return@synchronized MetadataResolution(ResolutionStatus.FOUND, parent!!.title, episode, true)
+            return@synchronized MetadataResolution(ResolutionStatus.FOUND, parent!!.title, episode, true,
+                episode?.let { cache.seasonEpisodes(parent.title,it.season,now) }?:emptyList())
         val retry = cache.retry(request.key,adapter.source,now)
         if (retry != null && (fresh || retry != "SUCCESS")) {
             val status = if (retry == "SUCCESS") ResolutionStatus.EPISODE_NOT_FOUND else ResolutionStatus.valueOf(retry)
@@ -216,7 +225,8 @@ class MetadataResolver(private val cache: MetadataCache, adapters: List<Metadata
                 // or another concurrent request evicts it before this response is built.
                 val selected = if(request.key.type == "series") result.snapshot.episodes.firstOrNull { it.videoId==request.videoId } else null
                 MetadataResolution(if(request.key.type == "series" && selected == null) ResolutionStatus.EPISODE_NOT_FOUND
-                    else ResolutionStatus.FOUND, result.snapshot.title, selected)
+                    else ResolutionStatus.FOUND, result.snapshot.title, selected,seasonEpisodes=
+                    result.snapshot.episodes.filter { selected!=null && it.season==selected.season && it.episode>0 }.take(200))
             }
         }
     }

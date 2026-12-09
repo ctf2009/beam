@@ -1,0 +1,40 @@
+<p id="bkmrk-implemented-behaviou"><strong>Implemented behaviour, source-checked 7 December 2026.</strong> Premiumize is the current live stream provider. This page describes its provider-specific steps; the movie/episode/pack walkthroughs describe the surrounding Stremio flow. Example payloads below are shortened illustrations of the fields Beam consumes, with fake hashes and a nonfunctional URL.</p>
+<h2 id="bkmrk-entry-and-cache-shor">Entry and cache shortcuts</h2><p id="bkmrk-beam-authenticates-t">Beam authenticates the Stremio key/configuration and calls <code>StreamProvider.resolve</code>. <code>PremiumizeStreamProvider</code> checks <code>User Torrent Cache</code> first. A compatible hit returns already-filtered private streams. Otherwise it checks <code>Torrent Cache</code>: a shared hit supplies metadata and validated candidate references without Cinemeta/Prowlarr. If both miss, normal metadata and indexer discovery runs. Neither shared content nor an account credential proves provider availability.</p>
+<h2 id="bkmrk-provider-sequence">Provider sequence</h2><p id="bkmrk-the-diagram-starts-w">The diagram starts with eligible discovered hashes. The same Premiumize API steps follow a shared-cache hit.</p><p id="bkmrk-"><a href="https://bookstack.example-tailnet.ts.net/uploads/images/gallery/2026-12/xYXjyodXCW3T9irc-premiumize-provider-sequence.png"><img src="https://bookstack.example-tailnet.ts.net/uploads/images/gallery/2026-12/xYXjyodXCW3T9irc-premiumize-provider-sequence.png" alt="Implemented Premiumize sequence: cache check then per-hash directdl, validation, filtering and cache writes"></a></p>
+<h2 id="bkmrk-api-examples">API examples</h2><p id="bkmrk-base-url%3A-https%3A%2F%2Fww">Base URL: <code>https://www.premiumize.me</code>. Beam sends the saved configuration credential in the Bearer header. Connectivity uses <code>GET /api/account/info</code>.</p>
+<pre id="bkmrk-post-%2Fapi%2Fcache%2Fchec"><code>POST /api/cache/check
+Authorization: Bearer PREMIUMIZE_API_KEY
+Content-Type: application/x-www-form-urlencoded
+
+Decoded form values (the HTTP client URL-encodes them):
+items[] = magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+items[] = magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+
+Illustrative response:
+{"status":"success","response":[true,false]}</code></pre>
+<p id="bkmrk-availability-corresp">Availability corresponds to input order. Beam requires a successful response and one boolean per requested hash. Only A proceeds in this example.</p>
+<pre id="bkmrk-post-%2Fapi%2Ftransfer%2Fd"><code>POST /api/transfer/directdl
+Authorization: Bearer PREMIUMIZE_API_KEY
+Content-Type: application/x-www-form-urlencoded
+
+Decoded form value:
+src = magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+Illustrative response:
+{
+  "status":"success",
+  "content":[
+    {
+      "path":"Example.Series.S01E02.1080p.mkv",
+      "size":1150000000,
+      "link":"https://media.example.invalid/private-link"
+    }
+  ]
+}</code></pre>
+<p id="bkmrk-one-hash-can-return-">One hash can return multiple files. Beam validates filenames, identity and technical evidence before applying user filters. Unsupported and ambiguous matches are rejected. <code>link</code> is private and is not reconstructed by appending an API key. The implementation uses <code>link</code>, not an assumed equivalent <code>location</code> field.</p>
+<h2 id="bkmrk-cache-ownership-and-">Cache ownership and writes</h2><table id="bkmrk-cachecontents-and-po"><thead><tr><th>Cache</th><th>Contents and policy</th></tr></thead><tbody><tr><td><code>Torrent Cache</code></td><td>Shared generic title/episode context and validated hash/file references; no private URLs. 24-hour TTL.</td></tr><tr><td><code>User Torrent Cache</code></td><td>User/configuration-specific filtered streams, encrypted at rest. Provider default one hour; current live experiment 48 hours. This is retention, not a guarantee that a provider URL remains valid.</td></tr></tbody></table>
+<pre id="bkmrk-beam%3Atorrent%3Aseries%3A"><code>beam:torrent:series:tt0944947:1:2
+beam:user-torrent:USER_A:CONFIG_A:series:tt0944947:1:2</code></pre>
+<p id="bkmrk-premiumize-keeps-its">Premiumize keeps its original namespace for compatibility. Other providers receive an explicit provider namespace. Matching/discovery versions protect shared entries; configuration revision and link TTL also protect private entries. Complete upstream work permits non-empty cache writes for the requested content and validated pack siblings. Provider failures prevent new assembled writes; an invalid candidate alone does not. Writes do not replace an existing compatible entry through the if-absent path.</p>
+<h2 id="bkmrk-bounds-and-failures">Bounds and failures</h2><p id="bkmrk-current-bounds%3A-100-">Current bounds: 100 eligible distinct hashes for availability, up to 20 cached candidates for files, four file workers, a 20-second slot wait and a shared 30-second file-resolution deadline. A striped configuration lock can yield BUSY. Unknown availability is never playable. Valid partial results may be returned without saving an incomplete assembled cache. Shared hits do not automatically rediscover if their retained hashes are no longer available. Private hits do not recheck provider links.</p>
+<h2 id="bkmrk-source-and-related-d">Source and related design</h2><p id="bkmrk-checked-against-prem">Checked against <code>PremiumizeStreamProvider.kt</code>, <code>PremiumizeClient.kt</code>, <code>ProviderCaches.kt</code> and <code>StreamPresentation.kt</code>. This documentation change does not deploy or change runtime behaviour.</p><p id="bkmrk-shared-provider-arch"><a href="https://bookstack.example-tailnet.ts.net/link/473">Shared provider architecture</a> · <a href="https://bookstack.example-tailnet.ts.net/link/492">TorBox sequence</a> · <a href="https://bookstack.example-tailnet.ts.net/link/463">Cache policy</a> · <a href="https://bookstack.example-tailnet.ts.net/link/469">Season-pack walkthrough</a>.</p>
