@@ -90,7 +90,7 @@ Payload: `{maxSizeMb:100,maxEntries:50000,ttlSeconds:86400,movieTtlSeconds:60480
 Bounds: size 1–10000 MB; entries 1–1000000; freshness/retry as above.
 Database migration backfills accounting for existing cached metadata.
 
-Full policy and examples: [BookStack capacity reference](https://bookstack.example-tailnet.ts.net/link/463).
+Full policy and examples: BookStack capacity reference.
 
 ## Verification
 
@@ -107,9 +107,9 @@ episode cache hits, expiry/failure cooldown, missing-episode refresh, malformed
 snapshots, atomic rollback, concurrent lookups and addon authentication boundaries.
 The optional live probe uses Game of Thrones and checks a second episode is a hit.
 
-BookStack: [design and cache](https://bookstack.example-tailnet.ts.net/link/460),
-[Cinemeta](https://bookstack.example-tailnet.ts.net/link/461),
-[TMDB deferred design](https://bookstack.example-tailnet.ts.net/link/462).
+BookStack: design and cache,
+Cinemeta,
+TMDB deferred design.
 
 Movies have a separate persisted `movieTtlSeconds` setting, initially seven days.
 The schema migration updates existing movie expiry from `fetched_at`; series TTL is unchanged.

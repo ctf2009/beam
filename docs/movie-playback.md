@@ -134,6 +134,6 @@ general permission to accept every opaque filename in a single-video torrent.
 
 Primary contracts: [Premiumize API](https://www.premiumize.me/api),
 [Stremio stream response](https://stremio.github.io/stremio-addon-sdk/api/responses/stream.html).
-BookStack: [movie flow](https://bookstack.example-tailnet.ts.net/link/467),
-[cache policy](https://bookstack.example-tailnet.ts.net/link/463),
-[validation](https://bookstack.example-tailnet.ts.net/link/471).
+BookStack: movie flow,
+cache policy,
+validation.

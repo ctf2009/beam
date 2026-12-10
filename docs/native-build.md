@@ -55,7 +55,7 @@ Passed locally on Linux amd64 in Docker Desktop on 9 December 2026:
 - Executable: 133106760 bytes (about 126.9 MiB), SHA-256 `c6f55538ea35d5fad366dea285f3254e7a50a56b027546040636e060d5075cb4`.
 - Native compilation: 4m 15s; complete Gradle native build: 5m 24s with cached dependencies. Compiler peak RSS: 5.61 GB.
 - JVM regression: 147 tests, 146 passed and one optional live test skipped; frontend typecheck/build and JAR packaging passed.
-- Exported executable: `.local/native-artifact/beam`. Application-only image: `beam-native:local`. The tested image was deployed to example-host on 10 December 2026; neither artifact is publicly published.
+- Exported executable: `.local/native-artifact/beam`. Application-only image: `beam-native:local`. The tested image was deployed to reference server on 10 December 2026; neither artifact is publicly published.
 
 The runtime image uses Debian Bookworm, UID 10001, no JVM, and resolves its libc/libz dependencies successfully. The smoke stage adds test tools; those tools are absent from the runtime stage. This is a GraalVM build of the Kotlin/JVM application, not a Kotlin/Native rewrite.
 
@@ -95,29 +95,7 @@ docker rm beam-startup-benchmark
 This benchmark image intentionally contains both the JVM and native executable. It is only a measurement harness, not the deployment image. Its disposable files are confined to the container.
 
 
-## Home-server deployment ? 10 December 2026
 
-The tested Linux amd64 runtime now replaces the JVM app in LXC 123. The executable SHA-256 matches the proof above. Only the app container was recreated; Prowlarr, FlareSolverr and Tailscale were left running. Existing database, encryption key and reloadable TLS bundle are retained.
+## Runtime acceptance
 
-Image: `beam-native:20261210`. Compose selects `compose.yaml:compose.direct-tls.yaml:compose.native.yaml`. The native overlay sets command `["-Dorg.sqlite.tmpdir=/run/beam-native", "-Xmx384m"]` and clears `JAVA_TOOL_OPTIONS`. The read-only root, UID 10001, executable SQLite tmpfs and 768 MiB container limit remain in place.
-
-Observed Spring log: `Started BeamApplicationKt in 0.33 seconds (process running for 0.334)`. This is one live startup observation, not a new benchmark. Docker reported 112.3 MiB after probes; this is container memory, not the earlier process RSS metric. No container restarts were observed.
-
-Both LAN and tailnet HTTPS session checks returned 200, secure cookies were present and foreign-origin requests were rejected. Premiumize and TorBox each returned three streams on a User Torrent Cache MISS; the first selected media URL returned HTTP 206 for bytes 0?1023. Repeats returned three streams on HIT. These are real scripted provider/media checks, not full TV playback or proof of every discovery path.
-
-The image also includes the provider concurrency, matching-package and per-configuration refresh work from 9 December. Public release publication remains outstanding.
-
-### Rollback
-
-A consistent SQLite backup passed integrity_check before deployment. Database, master key and Compose configuration are retained under `/opt/beam/backups/before-native-20261210` with restricted access. The previous JVM image is retained as `beam-app:before-native-20261210`.
-
-To restore the previous runtime without reverting user data, run inside LXC 123:
-
-```sh
-cd /opt/beam
-cp backups/before-native-20261210/.env .env
-docker tag beam-app:before-native-20261210 beam-app:latest
-docker compose up -d --pull never --no-deps app
-```
-
-Then verify both HTTPS addresses and a stream request. Database/key backups are recovery artifacts; do not overwrite the live database as part of an ordinary runtime rollback.
+Native playback has been confirmed on a reference installation. Scripted checks also exercised both providers, private-cache miss/hit behaviour and HTTP 206 media ranges. The runtime uses the same database/key and certificate interfaces as JVM builds. See the portable installation guides; host-specific recovery information is maintained outside this repository.

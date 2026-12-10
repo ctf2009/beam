@@ -1,12 +1,12 @@
 # Series identity validation
 
 The consolidated rules, examples, missing-evidence behaviour and Comet comparison are in
-[BookStack validation reference](https://bookstack.example-tailnet.ts.net/link/485), with an HTML
+BookStack validation reference, with an HTML
 source copy in [series-validation-rules.html](series-validation-rules.html).
 
-Correction deployed to example-host on 2 December 2026. The live service now uses v3.
-See the [Validation chapter](https://bookstack.example-tailnet.ts.net/books/beam/chapter/validation)
-and [Grand Tour worked example](https://bookstack.example-tailnet.ts.net/link/484).
+Correction deployed to reference server on 2 December 2026. The live service now uses v3.
+See the Validation chapter
+and Grand Tour worked example.
 
 ## Confirmed defect
 

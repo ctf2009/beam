@@ -1,6 +1,6 @@
 # MFA policy
 
-Deployed to example-host on 8 December 2026.
+Deployed to reference server on 8 December 2026.
 
 Admin ? Security provides independent `requireAdminMfa` and `requireUserMfa` switches, both false by default. This also applies on upgrade when no policy exists. The SQLite `mfa_policy` singleton persists the settings and revision. Saved authenticator secrets are retained when requirements are disabled.
 

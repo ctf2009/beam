@@ -2,7 +2,7 @@
 
 ## Current status: LAN HTTP experiment removed
 
-On 1 December 2026, the example-host LAN addon Nginx container and published port were removed. Active Compose configuration is `compose.yaml` only. LAN addon flags default off, hiding the separate LAN installation URL. Tailscale HTTPS returned HTTP 200 after recreation and its Serve mapping remains intact; LAN port 8080 no longer accepts connections. Existing app image, data/key volumes and Prowlarr were preserved. Dormant source overlay/tests remain for reference; the standalone HTTP-only development option is unchanged. Historical LAN deployment evidence below is not current enablement.
+On 1 December 2026, the reference server LAN addon Nginx container and published port were removed. Active Compose configuration is `compose.yaml` only. LAN addon flags default off, hiding the separate LAN installation URL. Tailscale HTTPS returned HTTP 200 after recreation and its Serve mapping remains intact; LAN port 8080 no longer accepts connections. Existing app image, data/key volumes and Prowlarr were preserved. Dormant source overlay/tests remain for reference; the standalone HTTP-only development option is unchanged. Historical LAN deployment evidence below is not current enablement.
 
 ## Stremio: localhost versus home network
 
@@ -12,7 +12,7 @@ Beam may use HTTP internally behind an HTTPS reverse proxy. Trusted HTTPS does n
 
 On 1 December 2026, the LAN manifest returned HTTP 200 with valid JSON and CORS headers from the laptop, but Windows Stremio failed to fetch that same HTTP URL. Scripted success did not prove client installation. Trusted LAN HTTPS for TVs remains to be configured and tested. [Stremio maintainer explanation](https://github.com/Stremio/stremio-features/issues/687).
 
-Deployed on example-host LXC 123 on 1 December 2026. Secure management remains enabled. LAN addon HTTP is **off by default** and previously enabled on this home test instance.
+Deployed on reference server on 1 December 2026. Secure management remains enabled. LAN addon HTTP is **off by default** and previously enabled on this home test instance.
 
 ## Experimental HTTP endpoint — not a TV setup guide
 
@@ -58,9 +58,9 @@ Application settings:
 - BEAM_LAN_ADDON_URL defaults to empty. When enabled it must be an HTTP origin, with no userinfo, query, fragment or path.
 - BEAM_PUBLIC_URL remains the HTTPS management URL. Secure cookies and CSRF settings are not changed.
 
-The normal compose.example-host.yaml exposes no LAN addon listener. compose.lan-addon.yaml is an opt-in overlay: it enables the application flag, publishes guest-IP port 8080 to an addon proxy on port 8081, and starts a small Nginx container in the Tailscale network namespace. Beam itself remains bound to loopback port 8080 inside that namespace.
+The normal compose.yaml exposes no LAN addon listener. compose.lan-addon.yaml is an opt-in overlay: it enables the application flag, publishes guest-IP port 8080 to an addon proxy on port 8081, and starts a small Nginx container in the Tailscale network namespace. Beam itself remains bound to loopback port 8080 inside that namespace.
 
-On the example-host, /opt/beam/.env selects:
+On the reference server, /opt/beam/.env selects:
 ```text
 BEAM_LAN_ADDRESS=192.168.1.10
 COMPOSE_FILE=compose.yaml:compose.lan-addon.yaml
@@ -95,7 +95,7 @@ lanManifestUrl is omitted when disabled. The UI offers copy/paste for the full H
 Live LAN checks: valid manifest 200 with CORS wildcard; invalid key 401; wrong configuration 404; POST 405; UI/login/CSRF/admin/metrics/error routes 404. Forwarding-header spoofing and seven encoded/traversal path variants could not reach management routes. No LAN response set a session cookie. Musk returned four cached streams and a media-range request returned 206. HTTPS session remained 200 with Secure/HttpOnly/SameSite=Lax cookies.
 
 Deployed jar: 5e50806b7bbbcdc8fe1a8f7f455a71699288fc58359e9c87df04568341c6ff42.
-Rollback image on the example-host: beam-app:before-lan-addon-20261201.
+Rollback image on the reference server: beam-app:before-lan-addon-20261201.
 Pre-change database: /opt/beam/backups/before-lan-addon-20261201/beam.db.
 No database migration or credential changes were required. Prowlarr remained running; app/Tailscale were recreated to add the listener. Laptop copies remain stopped.
 

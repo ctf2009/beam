@@ -1,6 +1,6 @@
 ﻿# Release automation and native builds
 
-Release preparation updated 10 December 2026. No GitHub remote or public release is configured. Local workflow files now provide JVM checks and manual native candidate packaging, plus Dependabot configuration. They have not run on GitHub. Native is deployed on the home server and the operator confirmed playback; see [native build evidence](native-build.md). Publication remains separate.
+Release preparation updated 10 December 2026. The GitHub repository is private; no public release is published. Local workflow files now provide JVM checks and manual native candidate packaging, plus Dependabot configuration. Check GitHub Actions for current workflow results. Native is deployed on the home server and the operator confirmed playback; see [native build evidence](native-build.md). Publication remains separate.
 
 ## Prepared repository files
 

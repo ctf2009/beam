@@ -1,4 +1,4 @@
-# Overlay for compose.example-host.yaml. Issue/install the certificate before enabling.
+# Overlay for compose.yaml. Issue/install the certificate before enabling.
 services:
   tailscale:
     ports:
@@ -6,12 +6,12 @@ services:
   app:
     environment:
       SPRING_PROFILES_ACTIVE: direct-tls
-      BEAM_PUBLIC_URL: https://beam.example.com
-      BEAM_ADDITIONAL_UI_ORIGINS: https://beam.example-tailnet.ts.net
+      BEAM_PUBLIC_URL: ${BEAM_PUBLIC_URL:?Set your HTTPS URL}
+      BEAM_ADDITIONAL_UI_ORIGINS: ${BEAM_ADDITIONAL_UI_ORIGINS:-}
       BEAM_ALLOW_INSECURE_HTTP: "false"
       SERVER_SSL_ENABLED: "true"
       SERVER_ADDRESS: 0.0.0.0
       SERVER_PORT: 8443
       SERVER_FORWARD_HEADERS_STRATEGY: none
     volumes:
-      - /opt/beam/tls:/run/beam-tls:ro
+      - ${BEAM_CERT_DIRECTORY:?Set certificate directory}:/run/beam-tls:ro

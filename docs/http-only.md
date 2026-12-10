@@ -2,7 +2,7 @@
 
 ## Current status: LAN HTTP experiment removed
 
-On 1 December 2026, the example-host LAN addon Nginx container and published port were removed. Active Compose configuration is `compose.yaml` only. LAN addon flags default off, hiding the separate LAN installation URL. Tailscale HTTPS returned HTTP 200 after recreation and its Serve mapping remains intact; LAN port 8080 no longer accepts connections. Existing app image, data/key volumes and Prowlarr were preserved. Dormant source overlay/tests remain for reference; the standalone HTTP-only development option is unchanged. Historical LAN deployment evidence below is not current enablement.
+On 1 December 2026, the reference server LAN addon Nginx container and published port were removed. Active Compose configuration is `compose.yaml` only. LAN addon flags default off, hiding the separate LAN installation URL. Tailscale HTTPS returned HTTP 200 after recreation and its Serve mapping remains intact; LAN port 8080 no longer accepts connections. Existing app image, data/key volumes and Prowlarr were preserved. Dormant source overlay/tests remain for reference; the standalone HTTP-only development option is unchanged. Historical LAN deployment evidence below is not current enablement.
 
 ## Stremio: localhost versus home network
 
@@ -12,7 +12,7 @@ Beam may use HTTP internally behind an HTTPS reverse proxy. Trusted HTTPS does n
 
 On 1 December 2026, the LAN manifest returned HTTP 200 with valid JSON and CORS headers from the laptop, but Windows Stremio failed to fetch that same HTTP URL. Scripted success did not prove client installation. Trusted LAN HTTPS for TVs remains to be configured and tested. [Stremio maintainer explanation](https://github.com/Stremio/stremio-features/issues/687).
 
-Implemented and tested locally on 1 December 2026; not deployed to example-host. HTTPS remains the default. This mode serves both management and addons over HTTP without certificates or Tailscale. It is separate from addon-only LAN access, which keeps management on HTTPS.
+Implemented and tested locally on 1 December 2026; not deployed to reference server. HTTPS remains the default. This mode serves both management and addons over HTTP without certificates or Tailscale. It is separate from addon-only LAN access, which keeps management on HTTPS.
 
 ## Quick start
 
@@ -26,7 +26,7 @@ docker compose -f compose.http.yaml exec app java -Ddebug=false -Dtrace=false -D
 
 Bootstrap prompts for the single admin's username and password. Open http://localhost:8080, enrol MFA, then create a user account. That user enrols MFA and creates provider configurations normally. Configure your reachable Prowlarr instance through the admin UI; this Compose file does not provision Prowlarr.
 
-The Compose project uses separate `http-data` and `http-key` volumes. It does not reuse the existing Beam database or tailnet identity. Never start the old laptop Tailscale stack alongside example-host.
+The Compose project uses separate `http-data` and `http-key` volumes. It does not reuse the existing Beam database or tailnet identity. Never start the old laptop Tailscale stack alongside reference server.
 
 The default listener is localhost only. To allow LAN devices, set these variables before running the same Compose command (replace the example address with the server's actual address):
 
@@ -75,4 +75,4 @@ Authentication and encryption at rest do not encrypt network traffic. This opt-i
 
 89 tests passed, one optional live test skipped; frontend typecheck/build and JVM build passed. Real HTTP integration tests cover cookie attributes, CSRF rejection, origin rejection, mandatory MFA enrolment, account permissions, installation URLs and logout. An isolated Docker instance served `/api/auth/session` with `security.insecureHttp=true`. Browser automation was unavailable, so the banner was not visually inspected. HTTP TV playback remains unverified.
 
-The example-host remains on its previously deployed build: HTTPS management; the optional addon-only LAN HTTP experiment has been removed. Full HTTP mode has not been enabled or deployed there. See [LAN addon access](lan-addon-access.md) and [deployment](example-host-deployment.md).
+The reference server remains on its previously deployed build: HTTPS management; the optional addon-only LAN HTTP experiment has been removed. Full HTTP mode has not been enabled or deployed there. See [LAN addon access](lan-addon-access.md) and [deployment](getting-started-https.md).

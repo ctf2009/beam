@@ -3,7 +3,7 @@
 Scope: the baseline below describes deployed individual-episode playback. The local source now has a tested season-pack extension, deployed on 2 December 2026. See [season-pack flow](flow-season-pack.html) for examples, rules and limits. Local series cache compatibility is `series-pack-v1`; the deployed baseline uses `single-episode-v3`. Clairic remains unimplemented.
 
 Local correction on 2 December: episode-title conflicts are now checked and series cache
-versions advance to `single-episode-v3`. This change was deployed to example-host on 2 December 2026.
+versions advance to `single-episode-v3`. This change was deployed to reference server on 2 December 2026.
 See [series identity validation](series-identity-validation.md) for the Grand Tour regression
 and the outstanding policy for names without year or episode title.
 
@@ -64,5 +64,5 @@ cache checks and API calls; see [architecture](provider-architecture.md). `cache
 
 Responses expose `X-Beam-Series-Status`, `X-Beam-User-Cache` and `X-Beam-Trace-Id`.
 Series trace counts use `beam.series.*`; movie counts retain `beam.movie.*`.
-See [BookStack walkthrough](https://bookstack.example-tailnet.ts.net/link/468) for requests, payloads and a
+See BookStack walkthrough for requests, payloads and a
 rendered sequence diagram, and [verification](verification.md) for live evidence and its limits.

@@ -17,7 +17,7 @@ Canonical documentation: https://bookstack.example-tailnet.ts.net/link/459
 
 ## Installation and evidence
 
-Installed on the existing Beam LXC 123 without recreating Beam, Tailscale or Prowlarr.
+Installed on the existing Beam reference container without recreating Beam, Tailscale or Prowlarr.
 Run independently: `docker compose -f /opt/beam/compose.flaresolverr.yaml up -d`.
 Project `beam-helper`, external Docker network `beam_default`, no host port publication.
 Prowlarr connects to `http://flaresolverr:8191/`. Memory limit 768 MiB; observed active usage

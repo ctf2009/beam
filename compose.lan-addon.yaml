@@ -1,5 +1,5 @@
 # Optional: default deployments do not include this file and expose no LAN HTTP listener.
-# Use with compose.example-host.yaml; set BEAM_LAN_ADDRESS to the guest's LAN IP (not 0.0.0.0).
+# Use with compose.yaml; set BEAM_LAN_ADDRESS to the guest's LAN IP (not 0.0.0.0).
 services:
   tailscale:
     ports:

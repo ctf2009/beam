@@ -1,14 +1,10 @@
-# Private-network HTTPS installation
+# Docker + acme.sh
 
 This portable example runs the native image with existing Prowlarr. It does not start Tailscale, provision indexers or expose a public tunnel. Linux amd64 is the validated native platform.
 
-## Prepare DNS and certificates
+## Set up acme.sh
 
-Choose a hostname such as `beam.example.com` and point its DNS record at your server's reserved private address. Cloudflare records should be DNS-only. Clients must resolve that name and reach the private address; check DNS-rebinding protection if your router blocks private answers.
-
-Obtain a trusted certificate using acme.sh or Certbot DNS-01 with your DNS provider's API. DNS-01 validates a DNS record, so Beam needs no public inbound port. Keep DNS credentials and ACME account state outside the repository. Configure renewal and a deployment hook that installs both `fullchain.pem` and `privkey.pem` into a stable directory. Do not mount individual files: renewal may replace them.
-
-The container runs as UID 10001. On Linux, grant that identity read access to the certificate files and traversal access to their directory. Keep the private key restricted, for example owner 10001 and mode 0600. Renewal must preserve access. Spring watches this directory and reloads the bundle after updates; verify renewal with a fresh TLS connection and monitor renewal failures. Certificate replacement without process restart was verified in the native smoke test.
+Follow the [shared certificate instructions](acme.md) first. Use UID/GID 10001 for the certificate deployment hook; the container runs as that identity. Set BEAM_CERT_DIRECTORY to `/etc/beam/tls` in the example environment file. Mount the whole directory, read-only, so replacements remain visible to Spring's certificate watcher.
 
 ## Build and start
 
@@ -41,4 +37,4 @@ For an isolated downloaded candidate image, load the archive with `docker load -
 
 Tailscale Serve provides a trusted HTTPS endpoint to tailnet clients. An existing trusted HTTPS reverse proxy can terminate TLS instead. Cloudflare Tunnel normally exposes a public endpoint, so it is not the default private-only setup. A self-signed certificate may fail on Stremio clients even when a browser permits bypassing its warning.
 
-For a localhost-only HTTP trial, use the separate instructions in the README. The release Compose file is for direct TLS and native images, not the JVM image.
+For a localhost-only HTTP trial, see [HTTP development mode](http-only.md). The release Compose file is for direct TLS and native images, not the JVM image.

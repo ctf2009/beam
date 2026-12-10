@@ -14,7 +14,7 @@ Updated 10 December 2026. The operator has confirmed real playback on the native
 | Providers | One provider per configuration/addon. | Aggregation, automatic provider fallback and Usenet remain unimplemented. |
 | Metadata | Cinemeta is implemented. | TMDB remains deferred. |
 | Native | Linux amd64 validated; executable requires compatible libc/libz. Some JVM GC notification metrics are unavailable. | Validate other architectures and meaningful native runtime metrics. |
-| Distribution | No GitHub remote or public releases configured yet. | Run prepared workflows on GitHub before publishing. |
+| Distribution | GitHub repository is private; public releases are not published yet. | Run prepared workflows on GitHub before publishing. |
 | HTTPS | Tested network Stremio installations require trusted HTTPS. | Keep private DNS/DNS-01, tailnet and proxy instructions clear. |
 
 Spidey incident: Stremio requested `tt10862280:5:4`, Kitty Cat Chaos. Eight candidates were rejected before provider checks. A release labelled S05E03E04 also used an alternative title. Its files, availability and numbering correspondence remain unverified. The combined-episode proposal is documented in the private BookStack Request flows chapter; it is not implemented.

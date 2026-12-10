@@ -1,7 +1,5 @@
-# Laptop runtime is stopped after migration to example-host LXC 123.
-# These volumes retain the SAME tailnet identity. Do not start alongside the example-host runtime.
-# See docs/example-host-deployment.md; homelab uses compose.example-host.yaml.
-name: beam
+# Optional JVM + Tailscale example. Use a fresh VPN identity and volumes.
+name: beam-tailnet-example
 services:
   prowlarr:
     image: lscr.io/linuxserver/prowlarr:latest
@@ -35,10 +33,7 @@ services:
     environment:
       BEAM_DATA_DIR: /var/lib/beam
       BEAM_MASTER_KEY_FILE: /run/beam-secrets/master.key
-      BEAM_PUBLIC_URL: https://beam.example-tailnet.ts.net
-      BEAM_MOCK_STREAMS: "true"
-      # Temporary local test: retain links to observe Premiumize's actual expiry.
-      BEAM_PREMIUMIZE_LINK_CACHE_TTL_SECONDS: "57600"
+      BEAM_PUBLIC_URL: ${BEAM_PUBLIC_URL:?Set your Tailscale HTTPS URL}
       SERVER_ADDRESS: 127.0.0.1
       SERVER_PORT: 8080
       SERVER_SSL_ENABLED: "false"

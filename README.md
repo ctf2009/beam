@@ -1,104 +1,93 @@
-﻿# beam
+# beam
 
-A self-hosted Stremio addon that finds movies and episodes through Prowlarr and returns playable content already cached by Premiumize or TorBox.
+A lightweight, self-hosted Stremio addon that finds movies and TV episodes through Prowlarr and returns streams already cached by Premiumize or TorBox.
 
-**Kotlin + Spring Boot · React · SQLite · JVM or native · MIT licensed**
-
-[Get started](#get-started-today) · [Private HTTPS setup](docs/getting-started-https.md) · [Limitations](docs/limitations.md) · [Contributing](CONTRIBUTING.md)
+Built with Kotlin, Spring Boot, React and SQLite. Run it as a native executable or in Docker. No separate database server or Redis is required.
 
 ## Why beam?
 
-Run a small service on your own server, choose your provider and filters, and get readable stream results in Stremio. beam supports movies, individual episodes and supported single-season packs. It never starts an uncached download.
+- **Cached content only:** no waiting for downloads or starting uncached transfers.
+- **Your preferences:** filter by file size, resolution and source quality.
+- **Readable results:** episode titles, useful technical details and the actual filename.
+- **Multiple users and configurations:** one administrator creates users; each user brings their own provider credentials.
+- **Movies, episodes and season packs:** select a title in Stremio and Beam finds eligible files.
+- **Visibility:** search history, timings, traces and cache controls in the admin UI.
+- **Fast native startup:** run without a JVM, with persistent SQLite caches for repeat requests.
 
-- Multiple users, created by one administrator.
-- Multiple provider configurations per user, with file-size and quality/source filters.
-- Shared metadata/discovery caches and encrypted private playback-link caches.
-- Admin metrics, recent traces, search history and cache controls.
-- Optional authenticator MFA, controlled separately for administrators and users.
+Stremio plays video directly from the provider. Beam handles discovery and matching, not video proxying. Each provider configuration installs as a separate addon. See [current limitations](docs/limitations.md) for unsupported matching cases and provider differences.
 
-Each configuration installs as a separate addon. Provider aggregation and Usenet are not supported yet. Stremio plays media directly from the provider; beam does not proxy video.
+## Stremio requires trusted HTTPS
 
-```text
-Stremio → beam → Cinemeta (title and episode metadata)
-              → Prowlarr (release discovery)
-              → Premiumize or TorBox (cached files and links)
-Stremio ────────────────→ provider CDN (video playback)
-```
+For installation across your network, use an **HTTPS URL with a certificate Stremio trusts**. A private IP, VPN or browser certificate-warning bypass does not provide that trust. Localhost HTTP can be useful for development, but LAN HTTP failed in our Windows Stremio testing.
 
-Native playback is confirmed on the home deployment. Matching remains conservative: combined-episode files and some alternative titles are not supported yet. See [current limitations](docs/limitations.md), including provider latency and link expiry.
+**HTTPS does not mean making Beam public.** You can point a domain at your server's private IP and obtain a trusted certificate using DNS validation, without opening inbound internet ports.
 
-## What you need
+| Option | How it works | Access |
+| --- | --- | --- |
+| **Domain + acme.sh + direct TLS** | DNS points to a private IP. acme.sh obtains and renews a certificate; Beam serves HTTPS and reloads certificate updates. | Clients with a route to your network. Recommended below. |
+| Tailscale Serve | Tailscale supplies the HTTPS endpoint and proxies to Beam. | Tailnet-connected clients; TVs need a suitable network path. |
+| Existing HTTPS reverse proxy | Your proxy manages the certificate and forwards requests to Beam. | Determined by your proxy/network configuration. |
+| Cloudflare Tunnel | Cloudflare supplies a public HTTPS endpoint through an outbound tunnel. | Normally internet-reachable; not the default private-network option. |
 
-- A Premiumize or TorBox account and API key.
-- A reachable Prowlarr instance with working indexers; existing installations are supported.
-- Stremio and a server it can reach.
-- **Trusted HTTPS when serving Stremio across your home network.**
+Self-signed certificates are not a dependable cross-device Stremio setup. The direct-TLS examples need no reverse proxy. Certificates are renewed by acme.sh and reloaded by Spring without restarting Beam.
 
-beam uses Kotlin/Spring Boot, a bundled React UI and SQLite. No separate database server or Redis is required.
+## Getting started fast ? Native + acme.sh
 
-## Get started today
+Run Beam directly on **Linux amd64**, without Java or Docker at runtime.
 
-For a TV or another device on your home network, start with the [portable native HTTPS installation](docs/getting-started-https.md). It includes a generic Compose file and example environment settings, using your existing Prowlarr installation.
+You need a reachable Prowlarr installation with working indexers, a Premiumize or TorBox account, a domain you control and DNS API access for automatic certificate renewal.
 
-Prebuilt GitHub releases and registry images are **not published yet**. This is the existing source-build route for a local trial on the same machine as Stremio. Install JDK 21, Node.js 22+ and Docker Compose.
+1. Obtain the native executable. Prebuilt releases are not published yet; use the source-build/export instructions in the guide.
+2. Point your Beam hostname at the server's private IP.
+3. Use acme.sh DNS-01 validation to obtain and install the certificate.
+4. Configure Beam's data, encryption-key and certificate paths; run it as a dedicated service user.
+5. Bootstrap the administrator, create a user and add a provider configuration.
+6. Install that configuration in Stremio.
 
-From the repository root on Linux/macOS:
+**[Follow the Native + acme.sh guide ?](docs/getting-started-native.md)**
+
+## Getting started fast ? Docker + acme.sh
+
+Run the native application in Docker with persistent volumes for SQLite and the encryption key. Docker Compose manages the process; acme.sh runs on the host and updates a read-only certificate mount.
+
+1. Obtain/build the native Docker image. No registry image is published yet.
+2. Set up your domain and acme.sh certificate as above.
+3. Copy `.env.release.example` to `.env.release` and set your hostname, private bind address and certificate directory.
+4. Start the container and bootstrap the administrator:
 
 ```sh
-(cd frontend && npm ci)
-sh ./gradlew test bootJar --console=plain
-docker compose -f compose.http.yaml up -d --build
-docker compose -f compose.http.yaml exec app java -jar /app/beam.jar admin bootstrap
+docker compose --env-file .env.release -f compose.release.yaml up -d
+docker compose --env-file .env.release -f compose.release.yaml exec app /app/beam admin bootstrap
 ```
 
-On Windows, replace the first two commands with `./scripts/beam.ps1 build`.
+**[Follow the Docker + acme.sh guide ?](docs/getting-started-https.md)**
 
-Bootstrap prompts for the only administrator account. Open **http://localhost:8080**. This trial explicitly enables HTTP and binds only to loopback; it is not the setup for a TV or another computer.
+### Connect Stremio
 
-1. Sign in as admin and configure the Prowlarr URL and API key. The URL must be reachable **from the beam container**; `localhost` there means the container itself.
-2. Create a user account. The admin manages the service and cannot install an addon for playback.
-3. Sign in as that user, change the temporary password, and enrol MFA if required by the admin policy.
-4. Create a Premiumize or TorBox configuration, enter its key, verify connectivity and choose filters.
-5. Copy the configuration's manifest URL into Stremio. Under HTTPS, the UI also provides an install link.
+In either installation:
 
-Add further configurations without creating another user. Installation URLs contain your beam API key: treat them as credentials. Rotating the key immediately invalidates old URLs.
+1. Sign in as admin and configure Prowlarr. Its address must be reachable from Beam; inside Docker, localhost means that container.
+2. Create a user. The administrator manages the service and cannot create playback configurations.
+3. Sign in as the user, change the temporary password and enrol MFA if required.
+4. Create a Premiumize or TorBox configuration, verify connectivity and choose filters.
+5. Use its install link or copy the manifest URL into Stremio.
 
-## HTTPS on your home network
+You can create multiple configurations per user. Installation URLs contain your Beam API key; treat them as credentials. Rotating the key immediately invalidates previous URLs.
 
-**Private access and trusted HTTPS can coexist.** You do not need to expose beam to the internet to obtain a certificate.
+## Data and security
 
-1. Choose a hostname on a domain you control, such as `beam.example.com`.
-2. Point its DNS record at your server's reserved private IP. With Cloudflare, use DNS-only rather than proxying.
-3. Use acme.sh and your DNS provider's API to obtain a Let's Encrypt certificate through DNS-01 validation. This proves domain ownership through DNS without an inbound public connection to beam.
-4. Set `SPRING_PROFILES_ACTIVE=direct-tls`, `BEAM_PUBLIC_URL=https://beam.example.com`, and mount `BEAM_TLS_DIRECTORY` containing `fullchain.pem` and `privkey.pem`.
-5. Publish the TLS listener to the private network and automate renewal. Spring watches the PEM bundle and reloads updated certificates without restarting the application, including the tested native runtime.
+Persist and back up the SQLite database and its separate encryption key. Use SQLite-aware backups; losing the key makes encrypted records unreadable. Do not delete Docker volumes during routine upgrades.
 
-Clients need DNS resolution and a route to the private address. No router port forwarding is necessary. A private hostname or VPN alone does not replace a trusted certificate.
+Passwords use Argon2id. Provider credentials, MFA secrets and private cached URLs are encrypted at rest; the whole database is not encrypted. Browser sessions use CSRF/origin protection and secure cookies under HTTPS. MFA is optional and controlled by the administrator.
 
-Alternatives include Tailscale Serve or an existing HTTPS reverse proxy. Cloudflare Tunnel normally creates a publicly reachable endpoint, so it is not the default private-network recommendation. Self-signed certificates are not a dependable cross-device Stremio solution. Localhost HTTP is useful for development; Windows Stremio rejected our LAN HTTP installation URL.
+## Further reading
 
-Use the [portable HTTPS guide](docs/getting-started-https.md) and `compose.release.yaml` for a new installation. The [direct TLS guide](docs/direct-tls.md) records installation-specific deployment and renewal evidence.
-
-## Keep your data
-
-Persist the SQLite data directory and the separate master-key directory. Back up the database consistently using SQLite backup tooling, and protect a separate backup of the key. Losing the key makes encrypted credentials and private links unreadable. Do not use `docker compose down -v` unless you intend to delete stored data.
-
-Passwords use Argon2id. Provider credentials, MFA secrets and private cached URLs are encrypted at rest; the entire database is not encrypted. Browser sessions use CSRF/origin checks and secure cookies under HTTPS. MFA requirements default off and can be enabled in Admin → Security.
-
-## Development and further reading
-
-Gradle bundles the frontend into the application JAR. Run `./scripts/beam.ps1 test` on Windows, or `sh ./gradlew test` after installing frontend dependencies elsewhere.
-
-- [Release automation and native-build plan](docs/releases-and-native-builds.md)
-- [Known limitations](docs/limitations.md)
+- [Limitations](docs/limitations.md)
+- [Native build and startup measurements](docs/native-build.md)
 - [Provider architecture](docs/provider-architecture.md)
-- [Metadata](docs/metadata.md) and [Prowlarr](docs/prowlarr.md)
-- [Season-pack flow](docs/flow-season-pack.html)
-- [MFA policy](docs/mfa-policy.md)
-- [Concurrency, matching and link recovery](docs/provider-concurrency-matching-recovery.md)
-
-Linux native compilation and an isolated CLI/HTTPS/cache smoke test now pass locally. See the [native build proof](docs/native-build.md) for commands, measurements and live deployment verification. The native runtime was deployed to the home server on 10 December 2026; public native releases are not published. JVM packaging remains available. Historical deployment reports describe the build tested at that time, not necessarily the latest source.
+- [Release preparation](docs/releases-and-native-builds.md)
+- [Contributing and development](CONTRIBUTING.md)
 
 ## Licence
 
-[MIT](LICENSE). Use, modify and redistribute beam, including commercially, while retaining the licence notice. Dependencies retain their respective licences.
+[MIT](LICENSE). Use, modify and redistribute Beam, including commercially, while retaining the licence notice. Dependencies retain their respective licences.

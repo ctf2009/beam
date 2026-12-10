@@ -152,5 +152,5 @@ TorBoxStreamProvider owns cached-only account attachment, fresh inventory valida
 common matching, preference filtering before link generation, and provider-scoped caches.
 FileDescriptor is the link-free matching input; ProviderFile adds a resolved private URL.
 TorBox account mappings and playback links are encrypted and isolated by user/configuration.
-See [TorBox provider reference](https://bookstack.example-tailnet.ts.net/link/492) for requests,
+See TorBox provider reference for requests,
 response examples, rendered sequence, limits and outstanding real-account acceptance.
