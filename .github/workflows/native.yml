@@ -1,36 +1,67 @@
-name: Native candidate
+name: Native packages
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a GitHub prerelease after validation
+        type: boolean
+        default: false
+      tag:
+        description: Release tag matching the Gradle version (for example v0.1.0)
+        type: string
+        default: ''
 permissions:
   contents: read
+concurrency:
+  group: native-packages-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
   native:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
+      - name: Validate release version
+        env:
+          PUBLISH: ${{ inputs.publish }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' build.gradle.kts)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [ "$PUBLISH" = true ]; then
+            test "$GITHUB_REF" = refs/heads/main
+            test "$RELEASE_TAG" = "v$version"
+          fi
+          echo "BEAM_VERSION=$version" >> "$GITHUB_ENV"
       - name: Compile and exercise native executable
         run: |
           docker build -f Dockerfile.native --target smoke -t beam-native-smoke:ci .
           docker run --rm --network none --memory 768m --cap-drop ALL --security-opt no-new-privileges:true beam-native-smoke:ci
       - name: Package tested executable and runtime image
         run: |
-          docker build -f Dockerfile.native --target runtime -t beam-native:candidate .
+          docker build -f Dockerfile.native --target runtime -t "beam:$BEAM_VERSION-native" .
           mkdir -p artifacts/native
-          id=$(docker create beam-native:candidate)
+          id=$(docker create "beam:$BEAM_VERSION-native")
           docker cp "$id:/app/beam" artifacts/native/beam
           docker rm "$id"
           tested=$(docker run --rm --entrypoint sha256sum beam-native-smoke:ci /app/beam | cut -d ' ' -f1)
           packaged=$(sha256sum artifacts/native/beam | cut -d ' ' -f1)
           test "$tested" = "$packaged"
           cp LICENSE artifacts/native/
-          tar -czf artifacts/beam-linux-amd64.tar.gz -C artifacts/native beam LICENSE
-          docker save beam-native:candidate | gzip > artifacts/beam-native-image.tar.gz
-          cp compose.release.yaml .env.release.example artifacts/
+          tar -czf "artifacts/beam-$BEAM_VERSION-linux-amd64.tar.gz" -C artifacts/native beam LICENSE
+          docker save "beam:$BEAM_VERSION-native" | gzip > "artifacts/beam-$BEAM_VERSION-native-linux-amd64-image.tar.gz"
+          mkdir -p artifacts/setup/docs artifacts/setup/deploy
+          cp compose.release.yaml .env.release.example LICENSE README.md CONTRIBUTING.md artifacts/setup/
+          sed -i "s/^BEAM_IMAGE=.*/BEAM_IMAGE=beam:$BEAM_VERSION-native/" artifacts/setup/.env.release.example
+          cp -R docs/. artifacts/setup/docs/
+          cp deploy/install-tls-certificate.sh artifacts/setup/deploy/
+          tar -czf "artifacts/beam-$BEAM_VERSION-setup.tar.gz" -C artifacts/setup .
           printf '%s\n' "$GITHUB_SHA" > artifacts/SOURCE_COMMIT
           cd artifacts
-          sha256sum beam-linux-amd64.tar.gz beam-native-image.tar.gz compose.release.yaml .env.release.example SOURCE_COMMIT > SHA256SUMS
+          sha256sum ./*.tar.gz SOURCE_COMMIT > SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-candidate-linux-amd64
@@ -38,7 +69,49 @@ jobs:
             artifacts/*.gz
             artifacts/SHA256SUMS
             artifacts/SOURCE_COMMIT
-            artifacts/compose.release.yaml
-            artifacts/.env.release.example
           include-hidden-files: true
           retention-days: 14
+  publish:
+    if: inputs.publish
+    needs: [checks, native]
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - name: Download and verify packages from this run
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name native-candidate-linux-amd64 --dir packages
+          cd packages
+          sha256sum --check SHA256SUMS
+          test "$(cat SOURCE_COMMIT)" = "$GITHUB_SHA"
+      - name: Publish prerelease without overwriting existing assets
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to overwrite it.' >&2
+            exit 1
+          fi
+          if gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+            echo 'Tag already exists; refusing to reuse it.' >&2
+            exit 1
+          fi
+          cat > notes.md <<EOF
+          Linux amd64 native prerelease of beam. Repository access is required while this repository is private.
+
+          - Executable archive: run without Java or Docker; Debian 12/glibc-compatible Linux, libc, libz and CA certificates required.
+          - Docker image archive: load with docker load; image tag beam:${RELEASE_TAG#v}-native.
+          - Setup archive: Compose, environment example, ACME hook and installation guides.
+          - Verify downloads with sha256sum --check SHA256SUMS.
+
+          JVM tests and isolated native security/persistence/TLS smoke checks passed before publication. These use fixtures, not live provider accounts. No automatic deployment is performed. Windows, macOS and arm64 executables are not included.
+
+          Source commit: $GITHUB_SHA
+          Validation run: https://github.com/$GH_REPO/actions/runs/$GITHUB_RUN_ID
+          EOF
+          gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --title "beam $RELEASE_TAG" --draft --prerelease --notes-file notes.md
+          gh release upload "$RELEASE_TAG" packages/*.tar.gz packages/SHA256SUMS packages/SOURCE_COMMIT
+          gh release edit "$RELEASE_TAG" --draft=false --prerelease

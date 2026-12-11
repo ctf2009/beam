@@ -8,14 +8,20 @@ Follow the [shared certificate instructions](acme.md) first. Use UID/GID 10001 f
 
 ## Build and start
 
-No registry image is published yet. Build locally with Docker (allow at least 6 GB for the compiler heap plus other build overhead):
+Download the image and setup archives from [GitHub Releases](https://github.com/ctf2009/beam/releases). While the repository is private, downloads require repository access. Example for the initial prerelease:
 
 ```sh
-docker build -f Dockerfile.native --target runtime -t beam-native:local .
+gh release download v0.1.0 --repo ctf2009/beam --dir beam-release
+cd beam-release
+sha256sum --check SHA256SUMS
+docker load -i beam-0.1.0-native-linux-amd64-image.tar.gz
+tar -xzf beam-0.1.0-setup.tar.gz
 cp .env.release.example .env.release
 ```
 
-Edit `.env.release`: set the public HTTPS URL, server's private bind address and absolute certificate directory. The default binds only to loopback. Keep `BEAM_IMAGE=beam-native:local` for this source build.
+This loads `beam:0.1.0-native`. The setup archive's environment example already selects that image. No registry login or local compilation is needed.
+
+Edit `.env.release`: set the public HTTPS URL, server's private bind address and absolute certificate directory. The default binds only to loopback. Use `BEAM_IMAGE=beam:0.1.0-native` for this release.
 
 ```sh
 docker compose --env-file .env.release -f compose.release.yaml config --quiet
@@ -31,7 +37,7 @@ Prowlarr must be reachable from inside the container. Its `localhost` is not the
 
 The named `data` and `key` volumes persist independently of containers. Back up SQLite consistently and keep a protected backup of its master key. Do not run `down -v` unless intentionally deleting data. Record the image version before upgrades and retain a rollback image.
 
-For an isolated downloaded candidate image, load the archive with `docker load -i beam-native-image.tar.gz` and set `BEAM_IMAGE=beam-native:candidate`. Candidate archives are CI artifacts, not stable releases. The archive includes checksums and a source commit identifier.
+For a source build, use `docker build -f Dockerfile.native --target runtime -t beam-native:local .` from a checkout and set `BEAM_IMAGE=beam-native:local`. Building needs 6 GB compiler heap plus overhead; it is separate from running the downloaded image.
 
 ## Alternatives
 

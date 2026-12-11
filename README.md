@@ -33,11 +33,13 @@ Self-signed certificates are not a dependable cross-device Stremio setup. The di
 
 ## Getting started fast ? Native + acme.sh
 
+Releases are available to repository members while the repository is private. The initial `v0.1.0` is a prerelease.
+
 Run Beam directly on **Linux amd64**, without Java or Docker at runtime.
 
 You need a reachable Prowlarr installation with working indexers, a Premiumize or TorBox account, a domain you control and DNS API access for automatic certificate renewal.
 
-1. Obtain the native executable. Prebuilt releases are not published yet; use the source-build/export instructions in the guide.
+1. Download the Linux amd64 executable and setup bundle from [GitHub Releases](https://github.com/ctf2009/beam/releases). Verify their checksums.
 2. Point your Beam hostname at the server's private IP.
 3. Use acme.sh DNS-01 validation to obtain and install the certificate.
 4. Configure Beam's data, encryption-key and certificate paths; run it as a dedicated service user.
@@ -50,7 +52,7 @@ You need a reachable Prowlarr installation with working indexers, a Premiumize o
 
 Run the native application in Docker with persistent volumes for SQLite and the encryption key. Docker Compose manages the process; acme.sh runs on the host and updates a read-only certificate mount.
 
-1. Obtain/build the native Docker image. No registry image is published yet.
+1. Download the Docker image archive and setup bundle from [GitHub Releases](https://github.com/ctf2009/beam/releases), verify checksums and load the image. No registry pull is required.
 2. Set up your domain and acme.sh certificate as above.
 3. Copy `.env.release.example` to `.env.release` and set your hostname, private bind address and certificate directory.
 4. Start the container and bootstrap the administrator:

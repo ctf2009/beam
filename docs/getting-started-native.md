@@ -4,13 +4,19 @@ Run the executable directly on Linux amd64, without a JVM or Docker at runtime. 
 
 ## 1. Obtain the executable
 
-Prebuilt releases are not published yet. Until then, build on a machine with Docker and sufficient memory (6 GB compiler heap plus build overhead):
+Download the native archive and setup bundle from [GitHub Releases](https://github.com/ctf2009/beam/releases). The repository is private, so sign in with an account that has access. For the initial prerelease, using the GitHub CLI on Linux:
 
 ```sh
-docker build -f Dockerfile.native --target artifact --output type=local,dest=dist/native .
+gh release download v0.1.0 --repo ctf2009/beam --dir beam-release
+cd beam-release
+sha256sum --check SHA256SUMS
+tar -xzf beam-0.1.0-linux-amd64.tar.gz
+tar -xzf beam-0.1.0-setup.tar.gz
 ```
 
-Copy `dist/native/beam` to the target server. Docker is only a build tool in this route. On the server, create a dedicated service account and persistent directories (commands below run as root):
+Downloading all assets lets the complete checksum file verify without missing-file warnings. The extracted `beam` is the executable; the setup bundle supplies the ACME hook and guides. No build tools are required on this machine. If building from source instead, use the [native build instructions](native-build.md) and copy the exported executable to the server.
+
+Use the extracted executable on the target server. On the server, create a dedicated service account and persistent directories (commands below run as root):
 
 ```sh
 useradd --system --user-group --home-dir /var/lib/beam --shell /usr/sbin/nologin beam

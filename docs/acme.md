@@ -10,6 +10,16 @@ Install acme.sh following its [installation instructions](https://github.com/acm
 
 ## 2. Issue a certificate
 
+Choose the provider that hosts your domain's authoritative DNS, which may differ from the company where you registered the domain. These examples change only certificate issuance; every provider uses the same installation hook in step 3.
+
+Register your Let's Encrypt account once, using your real email address:
+
+```sh
+/root/.acme.sh/acme.sh --register-account --server letsencrypt -m you@example.com
+```
+
+### Cloudflare
+
 For Cloudflare, create an API token scoped to the relevant zone with Zone DNS Edit and Zone Read permissions. Obtain the account and zone IDs from Cloudflare. In a root Bash session, read the token without displaying it or putting its value in shell history:
 
 ```bash
@@ -23,6 +33,39 @@ unset CF_Token
 ```
 
 Register the ACME account with your email if prompted. acme.sh saves DNS credentials for unattended renewal: protect its directory and backups. Other DNS providers use their own plugin/environment settings; see the [DNS API guide](https://github.com/acmesh-official/acme.sh/wiki/dnsapi).
+
+### Amazon Route 53
+
+Use a public hosted zone for ACME validation, even when the service's A record points to a private address. Create a dedicated IAM identity with permissions to discover the zone and change its challenge TXT records. Use the scoped policy examples in the [acme.sh Route 53 guide](https://github.com/acmesh-official/acme.sh/wiki/How-to-use-Amazon-Route53-API); do not grant an administrator policy for certificate renewal.
+
+```bash
+read -rp 'AWS access key ID: ' AWS_ACCESS_KEY_ID
+read -rsp 'AWS secret access key: ' AWS_SECRET_ACCESS_KEY; echo
+export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+/root/.acme.sh/acme.sh --issue --server letsencrypt --dns dns_aws \
+  -d beam.example.com --keylength ec-256
+unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+```
+
+This example uses an IAM access key, not short-lived session credentials. Protect saved credentials and plan key rotation. The upstream guide also covers alternative credential arrangements.
+
+### DigitalOcean DNS
+
+Create a personal access token with `domain/read` and `domain/update` scopes. The zone must be managed by DigitalOcean DNS. See the [upstream DigitalOcean instructions](https://github.com/acmesh-official/acme.sh/wiki/dnsapi#20-use-digitalocean-api-native).
+
+```bash
+read -rsp 'DigitalOcean API token: ' DO_API_KEY; echo
+export DO_API_KEY
+/root/.acme.sh/acme.sh --issue --server letsencrypt --dns dns_dgon \
+  -d beam.example.com --keylength ec-256
+unset DO_API_KEY
+```
+
+### Other providers
+
+acme.sh supports many more DNS APIs, including Azure DNS, Google Cloud DNS, OVH, Hetzner and DuckDNS. Use its [full DNS provider catalogue](https://github.com/acmesh-official/acme.sh/wiki/dnsapi) and [additional providers](https://github.com/acmesh-official/acme.sh/wiki/dnsapi2) to find the correct plugin, credentials and permissions. If your DNS provider has no suitable API, review [DNS alias mode](https://github.com/acmesh-official/acme.sh/wiki/DNS-alias-mode) rather than relying on manual TXT updates for unattended renewal.
+
+Examples were checked against upstream documentation; no certificates were issued against these example domains or third-party accounts. Never put DNS credentials into Beam's configuration or Git. acme.sh manages them separately for renewal.
 
 ## 3. Install certificates into Beam's watched directory
 
