@@ -66,6 +66,7 @@ val frontendBuild by tasks.registering(Exec::class) {
     workingDir("frontend")
     commandLine(if(System.getProperty("os.name").lowercase().contains("windows")) "npm.cmd" else "npm", "run", "build")
     inputs.dir("frontend/src")
+    inputs.files("frontend/package.json", "frontend/tsconfig.json", "frontend/vite.config.ts", "frontend/index.html")
     inputs.file("frontend/package-lock.json")
     outputs.dir("frontend/dist")
 }
