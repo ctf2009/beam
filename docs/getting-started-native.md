@@ -4,7 +4,7 @@ Run the executable directly on Linux amd64, without a JVM or Docker at runtime. 
 
 ## 1. Obtain the executable
 
-Download the native archive and setup bundle from [GitHub Releases](https://github.com/ctf2009/beam/releases). The repository is private, so sign in with an account that has access. For the initial prerelease, using the GitHub CLI on Linux:
+Download the native archive and setup bundle from [GitHub Releases](https://github.com/ctf2009/beam/releases). For the initial prerelease, using the GitHub CLI on Linux:
 
 ```sh
 gh release download v0.1.0 --repo ctf2009/beam --dir beam-release

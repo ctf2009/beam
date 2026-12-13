@@ -1,6 +1,7 @@
 # Contributing
 
 Start with the [README](README.md) and [current limitations](docs/limitations.md).
+Open contributions from a fork; the owner and Dependabot may use same-repository branches. See [repository access and protection status](docs/repository-access.md). Report vulnerabilities privately as described in the [security reporting policy](.github/SECURITY.md).
 Use Java 21, Node.js 24 and the checked-in Gradle wrapper:
 
 ```sh

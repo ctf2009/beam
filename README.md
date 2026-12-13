@@ -33,7 +33,7 @@ Self-signed certificates are not a dependable cross-device Stremio setup. The di
 
 ## Getting started fast ? Native + acme.sh
 
-Releases are available to repository members while the repository is private. The initial `v0.1.0` is a prerelease.
+The initial `v0.1.0` is a prerelease. Download packages from GitHub Releases.
 
 Run Beam directly on **Linux amd64**, without Java or Docker at runtime.
 

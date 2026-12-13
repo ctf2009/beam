@@ -8,7 +8,7 @@ Follow the [shared certificate instructions](acme.md) first. Use UID/GID 10001 f
 
 ## Build and start
 
-Download the image and setup archives from [GitHub Releases](https://github.com/ctf2009/beam/releases). While the repository is private, downloads require repository access. Example for the initial prerelease:
+Download the image and setup archives from [GitHub Releases](https://github.com/ctf2009/beam/releases). Example for the initial prerelease:
 
 ```sh
 gh release download v0.1.0 --repo ctf2009/beam --dir beam-release

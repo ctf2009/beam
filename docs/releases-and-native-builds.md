@@ -1,6 +1,6 @@
 # Native packages and GitHub releases
 
-Download packages from [GitHub Releases](https://github.com/ctf2009/beam/releases). The repository remains private: only people with repository access can download them. Initial release: v0.1.0, marked prerelease. No deployment is triggered by publication.
+Download packages from [GitHub Releases](https://github.com/ctf2009/beam/releases). Initial release: v0.1.0, marked prerelease. No deployment is triggered by publication.
 
 ## Download contents
 

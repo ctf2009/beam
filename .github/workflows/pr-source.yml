@@ -1,0 +1,30 @@
+name: Pull request source
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  pr-source:
+    name: PR source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      # Metadata only. Never check out or execute the proposed PR's code here.
+      - name: Require forks except for owner and Dependabot
+        shell: python
+        run: |
+          import json, os
+          with open(os.environ['GITHUB_EVENT_PATH'], encoding='utf-8') as source:
+              event = json.load(source)
+          pr = event['pull_request']
+          author = pr['user']['login']
+          head = pr['head'].get('repo')
+          base = pr['base']['repo']
+          exempt = author == 'ctf2009' or (
+              author == 'dependabot[bot]' and pr['user']['type'] == 'Bot'
+          )
+          fork = bool(head and head['id'] != base['id'] and head.get('fork'))
+          if not (exempt or fork):
+              raise SystemExit('Contributors must open PRs from a fork. The owner and Dependabot are exempt.')
+          print('PR source policy passed.')
