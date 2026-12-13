@@ -1,4 +1,6 @@
-# FlareSolverr trial — 2 December 2026
+# FlareSolverr routing and reference setup
+
+Configuration rechecked through the live Prowlarr API on 13 December 2026. Uindex and EZTV remain enabled with the matching tag; Knaben and Internet Archive remain enabled without it. TPB is disabled and 1337x is absent. This was a settings inspection, not a new search or playback test.
 
 ## Does every request go through it?
 
@@ -13,9 +15,9 @@ Only Uindex and EZTV carry the matching tag. Knaben and Internet Archive are unt
 TPB is disabled. Beam's API, Cinemeta, Premiumize API calls and video playback do not use
 FlareSolverr. It does not replace Beam's TLS endpoint or fix arbitrary DNS/TLS failures.
 
-Canonical documentation: https://bookstack.example-tailnet.ts.net/link/459
+See [Prowlarr setup](prowlarr.md) and [current search flow](prowlarr-search.md).
 
-## Installation and evidence
+## Reference installation
 
 Installed on the existing Beam reference container without recreating Beam, Tailscale or Prowlarr.
 Run independently: `docker compose -f /opt/beam/compose.flaresolverr.yaml up -d`.
@@ -24,7 +26,7 @@ Prowlarr connects to `http://flaresolverr:8191/`. Memory limit 768 MiB; observed
 about 289 MiB; no OOM or restart at verification. Browser challenges add latency.
 
 Prowlarr proxy ID 1 uses tag `beam-flaresolverr` (ID 1), a 45-second solver timeout,
-and applies only to matching tagged indexers. Added and tested:
+and applies only to matching tagged indexers. Originally added and tested on 2 December; their enabled/tag settings were rechecked on 13 December:
 
 - Uindex, ID 4, https://uindex.org/: enabled, test passed.
 - EZTV, ID 5, https://eztv.wf/: enabled, test passed.
@@ -32,6 +34,8 @@ and applies only to matching tagged indexers. Added and tested:
 Both use a 20-second indexer query timeout and prefer magnet URLs. Existing Internet Archive,
 and Knaben remain enabled and untagged. TPB was subsequently disabled at the user's request;
 Uindex and EZTV remain enabled. 1337x was not added.
+
+## Historical search evidence ? 2 December 2026
 
 Direct Prowlarr search `The Grand Tour 2026 S01E03`, category 5000:
 
@@ -41,8 +45,7 @@ Direct Prowlarr search `The Grand Tour 2026 S01E03`, category 5000:
 - EZTV returned six results, all for the different programme The Grand-ish Tour.
 
 This verifies connectivity and discovery, not Premiumize availability or playback.
-Beam's existing content/private caches were not cleared, and its new local validator was
-not deployed. Changes to Prowlarr's indexer list do not automatically invalidate Beam caches.
+At that historical test, Beam's content/private caches were not cleared and the then-new validator had not yet been deployed. That is not a statement about the current release: movies, episodes and single-season packs are now implemented. Changes to Prowlarr's indexer list still do not automatically invalidate Beam caches.
 
 To stop the helper: `docker compose -f /opt/beam/compose.flaresolverr.yaml down`.
 Disable the tagged indexers if stopping it; otherwise their Cloudflare challenges will fail.
