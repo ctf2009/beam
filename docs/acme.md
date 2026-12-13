@@ -69,7 +69,7 @@ Examples were checked against upstream documentation; no certificates were issue
 
 ## 3. Install certificates into Beam's watched directory
 
-From the Beam checkout, install the generic validation hook:
+From the extracted setup bundle or Beam checkout, install the generic validation hook:
 
 ```sh
 install -m 0755 deploy/install-tls-certificate.sh /usr/local/sbin/beam-install-tls
