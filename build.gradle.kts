@@ -3,7 +3,7 @@ plugins {
 	kotlin("plugin.spring") version "2.5.0"
 	id("org.springframework.boot") version "4.2.0"
 	id("io.spring.dependency-management") version "1.1.7"
-	id("org.graalvm.buildtools.native") version "1.1.20" apply false
+	id("org.graalvm.buildtools.native") version "1.1.21" apply false
 }
 
 group = "dev.beam"
@@ -36,7 +36,7 @@ dependencies {
 	implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
 	implementation("org.springframework.boot:spring-boot-starter-actuator")
 	implementation("io.opentelemetry:opentelemetry-sdk")
-	implementation("org.xerial:sqlite-jdbc:3.54.1.0")
+	implementation("org.xerial:sqlite-jdbc:3.55.0.0")
 	implementation("org.bouncycastle:bcprov-jdk18on:1.87")
 	implementation("org.springframework.boot:spring-boot-starter-jdbc")
 	implementation("org.springframework.boot:spring-boot-starter-security")
