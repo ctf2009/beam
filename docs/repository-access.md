@@ -21,12 +21,14 @@ No approval count is required because the owner cannot approve their own PR. Thi
 
 On personal private repositories, invited collaborators receive write access. Read-only collaborators require an organisation repository with suitable roles. Do not invite users expecting view-only access to this personal repository.
 
-## History cleanup and publication gate
+## History cleanup and repository replacement
 
-On 13 December 2026, branch and tag histories were rewritten to remove retired host-specific files and replace personal infrastructure details with generic examples. Commit structure was preserved; commit IDs changed. The current source tree was verified unchanged by the rewrite itself. Gitleaks reported no detected secrets before or after the rewrite; that is a scan result, not a guarantee that no sensitive information exists.
+On 13 December 2026, history was rewritten to remove retired host-specific files and replace personal infrastructure details with generic examples. On 14 December, the personal onboarding handoff was also removed from retained history. Commit structure was preserved; affected commit IDs changed. The application source tree was verified unchanged by the filtering. Gitleaks reported no detected secrets; this is a scan result, not a guarantee that no sensitive information exists.
 
-GitHub still retains original commits through historical pull-request references and cached commit access. This was verified after the branch/tag rewrite. A normal force push cannot rewrite those GitHub-managed references. Before making this repository public, resolve those retained references with GitHub where possible, or publish the cleaned history into a new repository while retaining this one privately. Do not treat the current cleanup as proof that GitHub has erased the original history.
+The owner authorised deleting and recreating this repository privately at the same name to remove the original repository's retained pull-request references. Only cleaned main history was transferred; old PR discussions, Actions history and release records were not migrated. There is no secondary GitHub archive. Local recovery bundles and old release downloads remain private and must never be uploaded.
 
-Existing clones should be replaced with fresh clones, preserving any uncommitted work separately. Do not merge an old branch into the rewritten history. The maintainer retains a private offline recovery bundle; do not upload it.
+Existing clones should be replaced with fresh clones, preserving uncommitted work separately. Do not merge old branches or push old tags back into the replacement repository. The maintainer's working checkout is aligned with the replacement; other checkouts need deliberate migration.
 
-The existing prerelease assets retain their original build provenance and checksums. Its tag now references the corresponding sanitised commit; release notes record that mapping. The assets were not rebuilt or silently replaced. A future public release should be built afresh from the cleaned history and include the latest setup documentation.
+Release v0.1.1 is rebuilt from the replacement repository through the native publication workflow, so its source provenance and CI evidence refer to the new repository. Historical validation observations in the documentation are distinct from this new build; their old run URLs are no longer evidence that can be opened here.
+
+The repository remains private. Before publication, verify the cleaned history, current release checks and protection settings. Repository recreation does not imply global erasure of copies held outside this repository.

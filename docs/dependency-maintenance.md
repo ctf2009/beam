@@ -23,8 +23,10 @@ Sources: [Node release status](https://nodejs.org/en/about/previous-releases), [
 Combined application/build/workflow revision: `8e333af05f5240619fe46cb3309b3e13e1913379`.
 
 - Local full JVM suite: 147 tests, 146 passed, one optional live test skipped; frontend production build and JAR packaging passed.
-- [GitHub JVM checks](https://github.com/ctf2009/beam/actions/runs/48742428574): tests, frontend build, JVM Docker build and artifact upload passed.
-- [GitHub native candidate](https://github.com/ctf2009/beam/actions/runs/48742438860): native compilation, all ten grouped executable smoke checks, packaging/hash comparison and artifact upload passed. Native compilation took 9m48s; full Gradle build took 12m7s on that fresh runner.
+- Historical JVM checks (run 48742428574 in the previous repository): tests, frontend build, JVM Docker build and artifact upload passed.
+- Historical native candidate (run 48742438860 in the previous repository): native compilation, all ten grouped executable smoke checks, packaging/hash comparison and artifact upload passed. Native compilation took 9m48s; full Gradle build took 12m7s on that fresh runner.
 - Native smoke uses disposable data and synthetic provider links with networking disabled. It covers both manifests/cache serialization, security, MFA, persistence and TLS reload; it does not claim live upstream playback acceptance for these dependency changes.
 
 PRs #1, #2, #4, #5, #7, #8, #9 and #10 are integrated together after validation. PRs #3 and #6 are closed without merging. The home deployment is unchanged.
+
+The repository was replaced on 14 December 2026. Those historical runs and PR numbers belong to the previous repository and are no longer available here. Use the current release notes for fresh validation provenance.
