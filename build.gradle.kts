@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "dev.beam"
-version = "0.1.0"
+version = "0.1.1"
 
 if (providers.gradleProperty("beamNative").getOrElse("false").toBoolean()) {
     apply(plugin = "org.graalvm.buildtools.native")

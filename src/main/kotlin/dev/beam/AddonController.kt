@@ -16,7 +16,7 @@ class AddonController(val configs:Configurations,val mockStreams:MockStreams,val
         res.setHeader("Access-Control-Allow-Origin","*")
         val c=access(key,id)
         val providerName=providers.find(c.providerId)?.displayName?:c.providerId
-        return mapOf("id" to "org.beam.config."+id,"version" to "0.1.0","name" to "beam — "+c.name,
+        return mapOf("id" to "org.beam.config."+id,"version" to "0.1.1","name" to "beam — "+c.name,
             "description" to if(playback.enabled && playback.seriesEnabled) "beam: cached $providerName movies and episodes, including supported single-season packs." else if(playback.enabled) "beam: cached $providerName movie streams." else if(playback.seriesEnabled) "beam: cached $providerName episodes, including supported single-season packs." else if(mockStreams.enabled) "beam mock mode: test entries only; no playback or provider calls." else "beam: diagnostic discovery only.",
             "types" to listOf("movie","series"),"resources" to listOf(mapOf("name" to "stream","types" to listOf("movie","series"),"idPrefixes" to listOf("tt"))),
             "catalogs" to emptyList<Any>())

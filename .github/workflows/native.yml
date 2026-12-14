@@ -7,7 +7,7 @@ on:
         type: boolean
         default: false
       tag:
-        description: Release tag matching the Gradle version (for example v0.1.0)
+        description: Release tag matching the Gradle version (for example v0.1.1)
         type: string
         default: ''
 permissions:
@@ -53,11 +53,12 @@ jobs:
           cp LICENSE artifacts/native/
           tar -czf "artifacts/beam-$BEAM_VERSION-linux-amd64.tar.gz" -C artifacts/native beam LICENSE
           docker save "beam:$BEAM_VERSION-native" | gzip > "artifacts/beam-$BEAM_VERSION-native-linux-amd64-image.tar.gz"
-          mkdir -p artifacts/setup/docs artifacts/setup/deploy
+          mkdir -p artifacts/setup/docs artifacts/setup/deploy artifacts/setup/.github
           cp compose.release.yaml .env.release.example LICENSE README.md CONTRIBUTING.md artifacts/setup/
           sed -i "s/^BEAM_IMAGE=.*/BEAM_IMAGE=beam:$BEAM_VERSION-native/" artifacts/setup/.env.release.example
           cp -R docs/. artifacts/setup/docs/
           cp deploy/install-tls-certificate.sh artifacts/setup/deploy/
+          cp .github/SECURITY.md artifacts/setup/.github/
           tar -czf "artifacts/beam-$BEAM_VERSION-setup.tar.gz" -C artifacts/setup .
           printf '%s\n' "$GITHUB_SHA" > artifacts/SOURCE_COMMIT
           cd artifacts

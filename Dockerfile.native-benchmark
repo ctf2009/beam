@@ -4,7 +4,7 @@ USER root
 RUN apt-get update && apt-get install -y --no-install-recommends python3 openssl \
     && rm -rf /var/lib/apt/lists/* && mkdir /results && chown 10001:10001 /results
 COPY --from=beam-native:local /app/beam /app/beam
-COPY build/libs/beam-0.1.0.jar /app/beam.jar
+COPY build/libs/beam-0.1.1.jar /app/beam.jar
 COPY scripts/benchmark-startup.py /benchmark-startup.py
 USER 10001:10001
 ENTRYPOINT ["python3", "/benchmark-startup.py"]

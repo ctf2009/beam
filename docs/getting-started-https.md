@@ -8,20 +8,20 @@ Follow the [shared certificate instructions](acme.md) first. Use UID/GID 10001 f
 
 ## Build and start
 
-Download the image and setup archives from [GitHub Releases](https://github.com/ctf2009/beam/releases). Example for the initial prerelease:
+Download the image and setup archives from [GitHub Releases](https://github.com/ctf2009/beam/releases). Example for v0.1.1:
 
 ```sh
-gh release download v0.1.0 --repo ctf2009/beam --dir beam-release
+gh release download v0.1.1 --repo ctf2009/beam --dir beam-release
 cd beam-release
 sha256sum --check SHA256SUMS
-docker load -i beam-0.1.0-native-linux-amd64-image.tar.gz
-tar -xzf beam-0.1.0-setup.tar.gz
+docker load -i beam-0.1.1-native-linux-amd64-image.tar.gz
+tar -xzf beam-0.1.1-setup.tar.gz
 cp .env.release.example .env.release
 ```
 
-This loads `beam:0.1.0-native`. The setup archive's environment example already selects that image. No registry login or local compilation is needed.
+This loads `beam:0.1.1-native`. The setup archive's environment example already selects that image. No registry login or local compilation is needed.
 
-Edit `.env.release`: set the public HTTPS URL, server's private bind address and absolute certificate directory. The default binds only to loopback. Use `BEAM_IMAGE=beam:0.1.0-native` for this release.
+Edit `.env.release`: set the public HTTPS URL, server's private bind address and absolute certificate directory. The default binds only to loopback. Use `BEAM_IMAGE=beam:0.1.1-native` for this release.
 
 ```sh
 docker compose --env-file .env.release -f compose.release.yaml config --quiet

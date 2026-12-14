@@ -1,6 +1,6 @@
 # Native packages and GitHub releases
 
-Download packages from [GitHub Releases](https://github.com/ctf2009/beam/releases). Initial release: v0.1.0, marked prerelease. No deployment is triggered by publication.
+Download packages from [GitHub Releases](https://github.com/ctf2009/beam/releases). Current release: v0.1.1, marked prerelease. No deployment is triggered by publication.
 
 ## Download contents
 
@@ -27,7 +27,7 @@ Download all release assets to a fresh directory, then run `sha256sum --check SH
 Example:
 
 ```sh
-gh workflow run native.yml --repo ctf2009/beam --ref main -f publish=true -f tag=v0.1.0
+gh workflow run native.yml --repo ctf2009/beam --ref main -f publish=true -f tag=v0.1.1
 ```
 
 The manual workflow can also run with publish=false to create short-lived Actions artifacts without a release. Build jobs have read-only repository permissions; only the publication job has contents:write and actions:read. There is no production credential or deployment step.
