@@ -24,6 +24,6 @@ Run relevant backend tests and frontend typecheck/build for application changes.
 
 ## Repository conventions
 
-Brand is lowercase beam in product text. Frontend uses bundled assets and CSP; no external fonts or inline styles. MIT licence. GitHub repository is private for now; do not change visibility without authorization. Native packages are distributed through GitHub Releases to repository members. No registry image is published. The manual native workflow validates JVM and native builds before its separate write-scoped job publishes a prerelease; it never deploys.
+Brand is lowercase beam in product text. Frontend uses bundled assets and CSP; no external fonts or inline styles. MIT licence. The GitHub repository is public. Main is protected: use a PR with passing required checks; do not bypass protections. Native packages are distributed through public GitHub Releases. No registry image is published. The manual native workflow validates JVM and native builds before its separate write-scoped job publishes a prerelease; it never deploys.
 
 README order: introduction, why, Stremio HTTPS requirements/options, Native + acme.sh quick start, Docker + acme.sh quick start. Both use direct TLS with automatic PEM reload. Portable examples belong in docs/getting-started-*.md; personal operational history belongs outside the repository.
