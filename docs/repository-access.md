@@ -4,7 +4,7 @@ Beam became public on 14 December 2026 with owner authorisation. Source and rele
 
 Contributors open pull requests from forks. The repository owner (`ctf2009`) and GitHub Dependabot (`dependabot[bot]`) may use branches in this repository. This exception concerns PR source only; it does not waive tests or other main-branch rules.
 
-The metadata-only **PR source** check runs from the base branch using `pull_request_target`. It never checks out PR code, invokes PR-controlled scripts, or uses secrets. The normal `pull_request` workflow builds and tests proposed code with read-only permissions.
+The metadata-only **PR source** check runs from the base branch using `pull_request_target`. It never checks out PR code, invokes PR-controlled scripts, or uses secrets. The normal `pull_request` workflow builds and tests proposed code with read-only permissions. GitHub blocks `pull_request_target` by default on public repositories, so an active Actions event policy allows it only for `.github/workflows/pr-source.yml`. Its definition is in `.github/pr-source-actions-policy.json`; it does not allow the event for other workflows.
 
 ## Protection status
 
