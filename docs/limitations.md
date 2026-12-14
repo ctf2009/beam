@@ -17,4 +17,4 @@ Updated 10 December 2026. The operator has confirmed real playback on the native
 | Distribution | Initial packages are prereleases distributed through GitHub Releases. | Only Linux amd64 packages are supplied initially; registry publishing remains deferred. |
 | HTTPS | Tested network Stremio installations require trusted HTTPS. | Keep private DNS/DNS-01, tailnet and proxy instructions clear. |
 
-Spidey incident: Stremio requested `tt10862280:5:4`, Kitty Cat Chaos. Eight candidates were rejected before provider checks. A release labelled S05E03E04 also used an alternative title. Its files, availability and numbering correspondence remain unverified. The combined-episode proposal is documented in the private BookStack Request flows chapter; it is not implemented.
+Spidey incident: Stremio requested `tt10862280:5:4`, Kitty Cat Chaos. Eight candidates were rejected before provider checks. A release labelled S05E03E04 also used an alternative title. Its files, availability and numbering correspondence remain unverified. Support would require verified episode membership, a fallback policy and clear combined-episode labels. It is not implemented.

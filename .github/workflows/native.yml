@@ -101,7 +101,7 @@ jobs:
             exit 1
           fi
           cat > notes.md <<EOF
-          Linux amd64 native prerelease of beam. Repository access is required while this repository is private.
+          Linux amd64 native prerelease of beam.
 
           - Executable archive: run without Java or Docker; Debian 12/glibc-compatible Linux, libc, libz and CA certificates required.
           - Docker image archive: load with docker load; image tag beam:${RELEASE_TAG#v}-native.
