@@ -70,7 +70,7 @@ class TorBoxPipelineTests {
         `when`(api.cached(anyString(),anyList())).thenAnswer {
             bothChecking.countDown();assertTrue(bothChecking.await(3,java.util.concurrent.TimeUnit.SECONDS));setOf(hash)
         }
-        `when`(api.findExisting(anyString(),anyString())).thenAnswer { if(attached.get())42L else null }
+        `when`(api.findExisting(anyString(),anyString())).thenAnswer { if(attached.get())TorBoxTorrent(42,hash,listOf(TorBoxFile(7,"The.Matrix.1999.1080p.BluRay.x264.mkv",1000))) else null }
         `when`(api.attachCached(anyString(),anyString())).thenAnswer { assertTrue(attached.compareAndSet(false,true));42L }
         val provider=context.getBean(TorBoxStreamProvider::class.java)
         java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor().use { pool ->
@@ -150,4 +150,51 @@ class TorBoxPipelineTests {
         assertTrue(next.contentAsString.contains("Winter Is Coming"))
         verify(api,times(1)).links(anyString(),anyLong(),anyList())
     }
+    @Test fun matchingAccountEntrySkipsAttachmentAndDuplicateInventoryCall() {
+        val(a,c)=configuration()
+        `when`(api.findExisting(anyString(),anyString())).thenReturn(TorBoxTorrent(42,hash,
+            listOf(TorBoxFile(2,"The.Matrix.1999.1080p.BluRay.x264.mkv",1000))))
+        assertEquals("FOUND",call(path(a,c)).getHeader("X-Beam-Movie-Status"))
+        verify(api,never()).attachCached(anyString(),anyString())
+        verify(api,never()).inventory(anyString(),anyLong(),anyString())
+        verify(api).links("alice-key",42L,listOf(2L))
+        // On a later request with only an ID mapping, the targeted read is still required.
+        accounts.store.jdbc.update("DELETE FROM content_cache WHERE cache_key LIKE 'beam:user-torrent:%'")
+        assertEquals("FOUND",call(path(a,c)).getHeader("X-Beam-Movie-Status"))
+        verify(api,times(1)).inventory(anyString(),anyLong(),anyString())
+        verify(api,times(1)).findExisting(anyString(),anyString())
+    }
+    @Test fun independentCandidatesOverlapAndAssembleDeterministically() {
+        val(a,c)=configuration()
+        val hashes=listOf(hash,"b".repeat(40),"c".repeat(40))
+        `when`(discovery.discover(video)).thenReturn(ContentCandidates("CANDIDATES",MediaContent(title),
+            hashes.map { ReleaseCandidate("test",null,"The.Matrix.1999.1080p.BluRay.x264",1000,it) }))
+        `when`(api.cached(anyString(),anyList())).thenReturn(hashes.toSet())
+        val barrier=java.util.concurrent.CyclicBarrier(3)
+        `when`(api.findExisting(anyString(),anyString())).thenAnswer { call ->
+            val h=call.arguments[1] as String;val index=hashes.indexOf(h)
+            barrier.await(3,java.util.concurrent.TimeUnit.SECONDS)
+            Thread.sleep((2-index)*25L)
+            TorBoxTorrent(40L+index,h,listOf(TorBoxFile(index.toLong(),"The.Matrix.1999.1080p.BluRay.x264.mkv",1000L+index)))
+        }
+        val first=call(path(a,c))
+        assertEquals("FOUND",first.getHeader("X-Beam-Movie-Status"))
+        assertEquals(3,json.readTree(first.contentAsString).path("streams").size())
+        verify(api,never()).inventory(anyString(),anyLong(),anyString())
+        val next=call(path(a,c))
+        assertEquals("HIT",next.getHeader("X-Beam-User-Cache"))
+        assertEquals(first.contentAsString,next.contentAsString)
+    }
+
+    @Test fun configurationChangeDuringLinksSuppressesFinalStreamsAndCacheWrites() {
+        val(a,c)=configuration()
+        `when`(api.links(anyString(),anyLong(),anyList())).thenAnswer {
+            accounts.store.jdbc.update("UPDATE configurations SET revision=revision+1 WHERE id=?",c["id"])
+            mapOf(7L to "https://cdn.example/stale")
+        }
+        val result=call(path(a,c))
+        assertEquals(0,json.readTree(result.contentAsString).path("streams").size())
+        assertEquals(0,accounts.store.jdbc.queryForObject("SELECT count(*) FROM content_cache WHERE cache_key LIKE 'beam:torrent:%' OR cache_key LIKE 'beam:user-torrent:%'",Int::class.java))
+    }
+
 }

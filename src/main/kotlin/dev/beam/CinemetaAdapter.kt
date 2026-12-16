@@ -17,7 +17,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage
 import java.util.concurrent.Flow
 
-data class MetadataHttpResponse(val status: Int, val bytes: ByteArray, val location: String? = null)
+data class MetadataHttpResponse(val status: Int, val bytes: ByteArray, val location: String? = null, val retryAfter: String? = null)
 fun interface MetadataHttp { fun get(uri: URI): MetadataHttpResponse }
 
 @Component

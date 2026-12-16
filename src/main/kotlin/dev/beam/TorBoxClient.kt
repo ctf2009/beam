@@ -20,7 +20,7 @@ class TorBoxTorrent(val id:Long,val hash:String,val files:List<TorBoxFile>)
 interface TorBoxApi {
     fun checkConnection(secret:String):ConnectionResult
     fun cached(secret:String,hashes:List<String>):Set<String>
-    fun findExisting(secret:String,hash:String):Long?
+    fun findExisting(secret:String,hash:String):TorBoxTorrent?
     fun attachCached(secret:String,hash:String):Long
     fun inventory(secret:String,id:Long,hash:String):TorBoxTorrent
     fun links(secret:String,id:Long,fileIds:List<Long>):Map<Long,String>
@@ -31,34 +31,41 @@ class TorBoxHttpClient:TorBoxHttp {
     private val client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build()
     override fun send(request:HttpRequest):MetadataHttpResponse {
         val response=client.send(request,HttpResponse.BodyHandler { LimitedBody(4*1024*1024) })
-        return MetadataHttpResponse(response.statusCode(),response.body())
+        return MetadataHttpResponse(response.statusCode(),response.body(),retryAfter=response.headers().firstValue("Retry-After").orElse(null))
     }
 }
 
 /** Private account/endpoint budgeting; no credentials or token-bearing URLs are logged or persisted. */
 @Component
 class TorBoxRateBudget {
+    internal var now:()->Long = System::currentTimeMillis
     private class Window(var start:Long,var count:Int=0,var blockedUntil:Long=0)
     private val windows=mutableMapOf<String,Window>()
     private fun key(secret:String,operation:String)=MessageDigest.getInstance("SHA-256")
         .digest(secret.toByteArray()).joinToString("") { "%02x".format(it) }+":"+operation
     @Synchronized fun acquire(secret:String,operation:String) {
-        val now=System.currentTimeMillis()
+        val now=now()
         windows.entries.removeIf { now-it.value.start>600000 && it.value.blockedUntil<now }
         val k=key(secret,operation)
         if(k !in windows && windows.size>=512)throw TorBoxFailure("BUSY")
         val window=windows.getOrPut(k) { Window(now) }
-        if(now<window.blockedUntil)throw TorBoxFailure("RATE_LIMITED")
+        if(now<window.blockedUntil){observe("TORBOX_LOCAL_THROTTLED");throw TorBoxFailure("RATE_LIMITED")}
         if(now-window.start>=60000){window.start=now;window.count=0}
-        if(++window.count>240)throw TorBoxFailure("RATE_LIMITED")
+        if(++window.count>240){observe("TORBOX_LOCAL_THROTTLED");throw TorBoxFailure("RATE_LIMITED")}
     }
-    @Synchronized fun throttle(secret:String,operation:String) {
-        windows[key(secret,operation)]?.blockedUntil=System.currentTimeMillis()+60000
+    @Synchronized fun throttle(secret:String,operation:String,retryAfter:String?=null) {
+        val seconds=retryAfter?.trim()?.takeIf { it.matches(Regex("[0-9]+")) }?.let { it.toLongOrNull() ?: Long.MAX_VALUE } ?: 60L
+        val now=now()
+        val millis=if(seconds>Long.MAX_VALUE/1000)Long.MAX_VALUE else seconds*1000
+        val until=if(millis>Long.MAX_VALUE-now)Long.MAX_VALUE else now+millis
+        windows[key(secret,operation)]?.let { it.blockedUntil=maxOf(it.blockedUntil,until) }
+        observe("TORBOX_UPSTREAM_THROTTLED")
     }
+    private fun observe(name:String) { io.opentelemetry.context.Context.current().get(SearchObservation.KEY)?.count(name,1) }
 }
 
 @Component
-class TorBoxClient(private val http:TorBoxHttp,private val budget:TorBoxRateBudget):TorBoxApi {
+class TorBoxClient(private val http:TorBoxHttp,private val budget:TorBoxRateBudget,private val operations:TorBoxOperations):TorBoxApi {
     private val json=JsonMapper.builder().build()
     private val hashPattern=Regex("[a-f0-9]{40}")
     private fun hash(value:String)=value.lowercase(java.util.Locale.ROOT).also { if(!hashPattern.matches(it))invalid() }
@@ -68,23 +75,24 @@ class TorBoxClient(private val http:TorBoxHttp,private val budget:TorBoxRateBudg
         return node.asLong()
     }
     private fun text(node:JsonNode):String=if(node.isString)node.asText() else invalid()
-    private fun request(secret:String,path:String,body:String?=null,contentType:String="application/json",query:String="",token:Boolean=false):JsonNode {
+    private fun request(secret:String,path:String,body:String?=null,contentType:String="application/json",query:String="",token:Boolean=false):JsonNode = operations.http(secret) {
         budget.acquire(secret,path)
         val parameters=listOfNotNull(query.takeIf { it.isNotEmpty() },if(token)"token="+URLEncoder.encode(secret,Charsets.UTF_8) else null).joinToString("&")
         val uri=URI("https://api.torbox.app/v1/api/$path"+(if(parameters.isEmpty()) "" else "?$parameters"))
-        val builder=HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(8)).header("Accept","application/json")
+        val builder=HttpRequest.newBuilder(uri).timeout(ProviderDeadline.httpTimeout()).header("Accept","application/json")
         if(!token)builder.header("Authorization","Bearer $secret")
         if(body==null)builder.GET() else builder.header("Content-Type",contentType).POST(HttpRequest.BodyPublishers.ofString(body))
+        io.opentelemetry.context.Context.current().get(SearchObservation.KEY)?.count("TORBOX_HTTP_CALLS",1)
         val response=try { http.send(builder.build()) }
         catch(e:InterruptedException){Thread.currentThread().interrupt();throw TorBoxFailure("TIMEOUT")}
         catch(_:java.net.http.HttpTimeoutException){throw TorBoxFailure("TIMEOUT")}
         catch(_:Exception){throw TorBoxFailure("UNAVAILABLE")}
-        if(response.status==429){budget.throttle(secret,path);throw TorBoxFailure("RATE_LIMITED")}
+        if(response.status==429){budget.throttle(secret,path,response.retryAfter);throw TorBoxFailure("RATE_LIMITED")}
         if(response.status!=200)throw TorBoxFailure(when(response.status){401->"INVALID_CREDENTIALS";403->"MISCONFIGURED";404->"NOT_FOUND";409->"CONFLICT";else->"UNAVAILABLE"})
         if(response.bytes.size>4*1024*1024)invalid()
         val root=try { json.readTree(response.bytes) } catch(_:Exception){invalid()}
         if(!root.path("success").isBoolean || !root.path("success").asBoolean())invalid()
-        return root.path("data")
+        root.path("data")
     }
     override fun checkConnection(secret:String):ConnectionResult=try {
         val data=request(secret,"user/me")
@@ -99,11 +107,14 @@ class TorBoxClient(private val http:TorBoxHttp,private val budget:TorBoxRateBudg
         if(!data.isArray || data.size()>100)invalid()
         return data.toList().map { hash(text(it.path("hash"))).also { h -> if(h !in hashes)invalid() } }.toSet()
     }
-    override fun findExisting(secret:String,hash:String):Long? {
+    override fun findExisting(secret:String,hash:String):TorBoxTorrent? {
         for(page in 0..4) {
             val data=request(secret,"torrents/mylist",query="offset=${page*200}&limit=200&bypass_cache=true")
             if(!data.isArray || data.size()>200)invalid()
-            data.firstOrNull { it.path("hash").asText().equals(hash,true) }?.let { return nonnegative(it.path("id")) }
+            io.opentelemetry.context.Context.current().get(SearchObservation.KEY)?.count("TORBOX_ACCOUNT_PAGES",1)
+            data.firstOrNull { it.path("hash").asText().equals(hash,true) }?.let {
+                return parseInventory(it,nonnegative(it.path("id")),hash)
+            }
             if(data.size()<200)return null
         }
         // A bounded incomplete scan cannot establish absence: do not create duplicate account items.
@@ -121,6 +132,9 @@ class TorBoxClient(private val http:TorBoxHttp,private val budget:TorBoxRateBudg
     override fun inventory(secret:String,id:Long,hash:String):TorBoxTorrent {
         require(id>=0)
         val data=request(secret,"torrents/mylist",query="id=$id&bypass_cache=true")
+        return parseInventory(data,id,hash)
+    }
+    private fun parseInventory(data:JsonNode,id:Long,hash:String):TorBoxTorrent {
         if(!data.isObject || nonnegative(data.path("id"))!=id || !data.path("hash").asText().equals(hash,true))invalid()
         if(!data.path("download_present").isBoolean || !data.path("download_present").asBoolean() || !data.path("download_finished").isBoolean || !data.path("download_finished").asBoolean() || !data.path("cached").isBoolean || !data.path("cached").asBoolean() || data.path("airlocked").asBoolean())throw TorBoxFailure("UNAVAILABLE")
         val rows=data.path("files")

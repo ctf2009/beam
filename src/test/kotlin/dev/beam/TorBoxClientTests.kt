@@ -13,13 +13,14 @@ class TorBoxClientTests {
     private class Transport:TorBoxHttp {
         var status=200
         var payload=""
+        var retryAfter:String?=null
         val requests=mutableListOf<HttpRequest>()
         override fun send(request:HttpRequest):MetadataHttpResponse {
-            requests.add(request);return MetadataHttpResponse(status,payload.toByteArray())
+            requests.add(request);return MetadataHttpResponse(status,payload.toByteArray(),retryAfter=retryAfter)
         }
     }
     private val http=Transport()
-    private val client=TorBoxClient(http,TorBoxRateBudget())
+    private val client=TorBoxClient(http,TorBoxRateBudget(),TorBoxOperations(BeamTelemetry(io.micrometer.core.instrument.simple.SimpleMeterRegistry())))
     private fun response(data:String){http.payload="""{"success":true,"data":$data}"""}
     private fun body(request:HttpRequest):String {
         val subscriber=HttpResponse.BodySubscribers.ofString(Charsets.UTF_8)
@@ -96,7 +97,7 @@ class TorBoxClientTests {
         assertEquals(1,http.requests.size)
     }
     @Test fun existingAccountScanFindsHashAndRefusesIncompleteScan() {
-        response("""[{"id":8,"hash":"$hash"}]""");assertEquals(8,client.findExisting(secret,hash))
+        response("["+inventory()+"]");assertEquals(7L,client.findExisting(secret,hash)?.id)
         response("["+(1..200).joinToString(",") { """{"id":$it,"hash":"other"}""" }+"]")
         assertEquals("UNAVAILABLE",assertThrows(TorBoxFailure::class.java){client.findExisting(secret,hash)}.status)
         assertEquals(6,http.requests.size)
@@ -108,4 +109,53 @@ class TorBoxClientTests {
         http.status=401;assertEquals("INVALID_CREDENTIALS",client.checkConnection(secret).status)
         http.status=200;http.payload="not json";assertEquals("INVALID_RESPONSE",client.checkConnection(secret).status)
     }
+    @Test fun accountListInventoryIsValidatedAndUsedWithoutTargetedRequest() {
+        response("["+inventory()+"]")
+        val found=client.findExisting(secret,hash)!!
+        assertEquals(7,found.id);assertEquals(0,found.files.single().id)
+        assertEquals(1,http.requests.size)
+        assertTrue(http.requests.single().uri().query.contains("offset=0"))
+        response("["+inventory(false)+"]")
+        assertEquals("UNAVAILABLE",assertThrows(TorBoxFailure::class.java){client.findExisting(secret,hash)}.status)
+        assertEquals(2,http.requests.size) // Not-ready is not absence; no unsafe attach or fallback.
+    }
+    @Test fun infectedAndZippedFilesAreExcludedFromListedInventoryToo() {
+        response("["+inventory(extra=",{\"id\":1,\"name\":\"infected.mkv\",\"size\":10,\"infected\":true},{\"id\":2,\"name\":\"archive.mkv\",\"size\":10,\"zipped\":true}")+"]")
+        assertEquals(listOf(0L),client.findExisting(secret,hash)!!.files.map { it.id })
+    }
+    @Test fun retryAfterIsSharedAndHonoursLongCooldownWithoutWaiting() {
+        var now=1_000L
+        val budget=TorBoxRateBudget().also { it.now={now} }
+        budget.acquire(secret,"mylist");budget.throttle(secret,"mylist","1200")
+        now+=700_000 // Beyond idle-window pruning; still blocked.
+        assertThrows(TorBoxFailure::class.java){budget.acquire(secret,"mylist")}
+        budget.acquire("other-key","mylist");budget.acquire(secret,"checkcached")
+        now+=500_000;budget.acquire(secret,"mylist")
+        for(value in listOf(null,"broken","-1","Wed, 21 Oct 2015 07:28:00 GMT")) {
+            budget.throttle(secret,"mylist",value)
+            now+=59_999;assertThrows(TorBoxFailure::class.java){budget.acquire(secret,"mylist")}
+            now++;budget.acquire(secret,"mylist")
+        }
+        budget.throttle(secret,"mylist","0");budget.acquire(secret,"mylist")
+        budget.throttle(secret,"mylist","999999999999999999999999")
+        now+=1_000_000;assertThrows(TorBoxFailure::class.java){budget.acquire(secret,"mylist")}
+    }
+    @Test fun responseRetryAfterReachesSharedEndpointBudget() {
+        var now=1_000L
+        val budget=TorBoxRateBudget().also { it.now={now} }
+        val telemetry=BeamTelemetry(io.micrometer.core.instrument.simple.SimpleMeterRegistry())
+        try {
+            val operations=TorBoxOperations(telemetry)
+            val first=TorBoxClient(http,budget,operations)
+            val second=TorBoxClient(http,budget,operations)
+            http.status=429;http.retryAfter="120"
+            assertThrows(TorBoxFailure::class.java){first.cached(secret,listOf(hash))}
+            now+=61_000;http.status=200;response("[]")
+            assertThrows(TorBoxFailure::class.java){second.cached(secret,listOf(hash))}
+            assertEquals(1,http.requests.size)
+            now+=59_000;assertTrue(second.cached(secret,listOf(hash)).isEmpty())
+            assertEquals(2,http.requests.size)
+        } finally { telemetry.close() }
+    }
+
 }

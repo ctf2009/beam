@@ -87,6 +87,7 @@ Passwords use Argon2id. Provider credentials, MFA secrets and private cached URL
 - [Limitations](docs/limitations.md)
 - [Native build and startup measurements](docs/native-build.md)
 - [Provider architecture](docs/provider-architecture.md)
+- [TorBox execution and inventory reuse](docs/torbox-performance.md)
 - [Release preparation](docs/releases-and-native-builds.md)
 - [Contributing and development](CONTRIBUTING.md)
 
