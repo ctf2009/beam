@@ -26,8 +26,10 @@ Edit `.env.release`: set the public HTTPS URL, server's private bind address and
 ```sh
 docker compose --env-file .env.release -f compose.release.yaml config --quiet
 docker compose --env-file .env.release -f compose.release.yaml up -d
-docker compose --env-file .env.release -f compose.release.yaml exec app /app/beam admin bootstrap
+docker compose --env-file .env.release -f compose.release.yaml exec app /app/beam -Dorg.sqlite.tmpdir=/run/beam-native admin bootstrap
 ```
+
+The SQLite directory flag is required for native admin commands run with `docker compose exec`, including bootstrap and recovery. `exec` starts a separate process and does not inherit the service's `command` arguments. The supplied Compose file mounts `/run/beam-native` as an executable temporary directory for SQLite's bundled native library; `/tmp` is not suitable for loading it in this container. Keep the flag immediately after `/app/beam`.
 
 Bootstrap prompts interactively for the single administrator. Visit your HTTPS URL. Configure Prowlarr, create a user and then sign in as that user to create provider configurations. The administrator cannot install a playback addon. Each configuration provides its own Stremio installation URL.
 

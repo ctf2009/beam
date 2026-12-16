@@ -59,7 +59,7 @@ Run the native application in Docker with persistent volumes for SQLite and the 
 
 ```sh
 docker compose --env-file .env.release -f compose.release.yaml up -d
-docker compose --env-file .env.release -f compose.release.yaml exec app /app/beam admin bootstrap
+docker compose --env-file .env.release -f compose.release.yaml exec app /app/beam -Dorg.sqlite.tmpdir=/run/beam-native admin bootstrap
 ```
 
 **[Follow the Docker + acme.sh guide ?](docs/getting-started-https.md)**
