@@ -214,7 +214,8 @@ class TorBoxStreamProvider(private val api:TorBoxApi,private val discovery:Candi
                     if(episodeContent.episode!=null)count(request,MovieCount.EPISODES_PREPARED,1)
                 } else observe("CACHE_WRITE_SUPPRESSED")
             }
-            if(complete) {
+            // Prior private files are preference-filtered; recovery lacks earlier unfiltered evidence.
+            if(complete && old==null) {
                 val evidence=generic.map { it.content to it.media }+live.map { it.content to it.media }
                 for((episodeId,rows) in evidence.groupBy { videoId(it.first) }) {
                     checkCurrent(request,revision)

@@ -42,7 +42,7 @@ The private envelope records validated files and their original resolution/expir
 - Intentionally unstarted/limited work is not a provider failure and has no error backoff. Recovery prioritises low-attempt pending work, with at most 20 candidates and 100 new file links per pass.
 - Expired files are never returned. Recovery cannot extend the lifetime of another cached link. With no usable links for the requested video, resolve normally.
 - Incomplete discovery is retried and merged with known candidates; recovered complete discovery does not repeat settled link calls.
-- Partial private results do not populate shared assembled caches. Complete generic evidence can populate `Torrent Cache`, including validated files excluded by a user's preferences.
+- Partial private results do not populate shared assembled caches. Only a fresh complete pass can populate `Torrent Cache`, including validated files excluded by a user's preferences. Recovery completes the private result but does not publish shared evidence: earlier unfiltered matching facts were not persisted. Other configurations can discover their own results instead of inheriting a preference-filtered shared answer.
 
 The cache store's existing 4 MiB payload bound still applies. Oversized entries are not persisted. No negative successful entry is written when no playable file exists.
 
@@ -58,6 +58,6 @@ Search history counters distinguish complete hits, partial hits, recovery, targe
 
 ## Verification
 
-17 December 2026: after the requested-episode priority correction, the full JVM suite completed 172 tests with zero failures/errors and one optional live Cinemeta test skipped. The 21 TorBox pipeline tests include the 100-sibling starvation regression, partial cache recovery, expiry, target cancellation, configuration races and preference validation. The regression verifies 1 requested link plus 99 siblings, no duplicate inventory fetch and accurate pending state for the remaining sibling.
+17 December 2026: after both review corrections, the full JVM suite completed 173 tests with zero failures/errors and one optional live Cinemeta test skipped. The 22 TorBox pipeline tests include the 100-sibling starvation regression, partial cache recovery, expiry, target cancellation, configuration races and preference validation. The regression verifies 1 requested link plus 99 siblings, no duplicate inventory fetch and accurate pending state for the remaining sibling. A second regression proves that recovering a private result does not hide a previously excluded 2160p release from another configuration.
 
 The preceding implementation passed frontend typecheck/build and all 10 isolated native smoke checks. Release v0.1.2 is built and validated again by the native release workflow before publication. These are synthetic/isolated checks; a release build is not evidence of live Stremio playback.

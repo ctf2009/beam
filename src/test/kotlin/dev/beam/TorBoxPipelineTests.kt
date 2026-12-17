@@ -276,6 +276,32 @@ class TorBoxPipelineTests {
         verify(api,times(2)).links(anyString(),eq(43L),anyList())
     }
 
+    @Test fun recoveredPrivateResultsCannotHideEarlierPreferenceExcludedReleasesFromOtherConfigurations() {
+        val hashes=listOf(hash,"b".repeat(40),"c".repeat(40))
+        val names=listOf("The.Matrix.1999.2160p.WEB.H265","The.Matrix.1999.1080p.WEB.H264","The.Matrix.1999.720p.WEB.H264")
+        `when`(discovery.discover(video)).thenReturn(ContentCandidates("CANDIDATES",MediaContent(title),hashes.mapIndexed { i,h -> ReleaseCandidate("fixture",null,names[i],1000,h) }))
+        `when`(api.cached(anyString(),anyList())).thenReturn(hashes.toSet())
+        `when`(api.findExisting(anyString(),anyString())).thenAnswer { call ->
+            val i=hashes.indexOf(call.arguments[1]);TorBoxTorrent(42L+i,hashes[i],listOf(TorBoxFile(7,names[i]+".mkv",1000L+i)))
+        }
+        `when`(api.links(anyString(),eq(44L),anyList())).thenThrow(TorBoxFailure("UNAVAILABLE"))
+        val(a,c)=configuration()
+        configs.save(a.id,ConfigurationInput("no 4K","torbox",excludedResolutions=listOf("2160p")),c["id"].toString())
+        assertEquals(1,json.readTree(call(path(a,c)).contentAsString).path("streams").size())
+        assertFalse(saved(a,c).complete)
+        now+=31000
+        `when`(api.inventory(anyString(),eq(44L),anyString())).thenReturn(TorBoxTorrent(44,hashes[2],listOf(TorBoxFile(7,names[2]+".mkv",1002))))
+        doReturn(mapOf(7L to "https://cdn.example/recovered")).`when`(api).links(anyString(),eq(44L),anyList())
+        assertEquals(2,json.readTree(call(path(a,c)).contentAsString).path("streams").size())
+        assertTrue(saved(a,c).complete)
+        assertEquals(0,accounts.store.jdbc.queryForObject("SELECT count(*) FROM content_cache WHERE cache_key LIKE 'beam:torrent:%'",Int::class.java))
+        val(b,d)=configuration("bob","bob-key")
+        configs.save(b.id,ConfigurationInput("4K only","torbox",excludedResolutions=listOf("1080p","720p","480p","UNKNOWN")),d["id"].toString())
+        val response=call(path(b,d))
+        assertEquals(1,json.readTree(response.contentAsString).path("streams").size())
+        assertTrue(response.contentAsString.contains("2160p"))
+        verify(discovery,times(2)).discover(video)
+    }
     @Test fun fastTargetCancelsSlowCandidateAndReusesPartialEntry() {
         twoCandidates();val(a,c)=configuration()
         configs.save(a.id,ConfigurationInput("fast","torbox",fastResults=true,targetStreams=1),c["id"].toString())
