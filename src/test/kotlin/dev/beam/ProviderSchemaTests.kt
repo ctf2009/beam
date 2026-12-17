@@ -27,9 +27,12 @@ class ProviderSchemaTests {
             jdbc.update("INSERT INTO configurations VALUES('config','owner','Living room','premiumize','encrypted-fixture',7,9000,'CAM','CONNECTED',1234,'2160p',2)")
             val before=jdbc.queryForList("SELECT * FROM configurations")
             Store(jdbc,tx)
-            assertEquals(before,jdbc.queryForList("SELECT * FROM configurations"))
+            val migrated=jdbc.queryForList("SELECT * FROM configurations")
+            assertEquals(before,migrated.map { row -> row.filterKeys { it !in setOf("fast_results","target_streams") } })
+            assertEquals(0,(migrated.single()["fast_results"] as Number).toInt())
+            assertEquals(3,(migrated.single()["target_streams"] as Number).toInt())
             Store(jdbc,tx) // Migration is idempotent.
-            assertEquals(before,jdbc.queryForList("SELECT * FROM configurations"))
+            assertEquals(migrated,jdbc.queryForList("SELECT * FROM configurations"))
             jdbc.update("UPDATE configurations SET provider='fixture-provider' WHERE id='config'")
             assertThrows(Exception::class.java) { jdbc.update("UPDATE configurations SET owner='missing' WHERE id='config'") }
             assertTrue(jdbc.queryForList("PRAGMA foreign_key_check").isEmpty())

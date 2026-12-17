@@ -8,7 +8,8 @@ import java.util.UUID
 
 data class ConfigurationInput(val name:String,val provider:String,val providerKey:String?=null,
  val maxFileSizeBytes:Long?=null,val excludedSources:List<String> = emptyList(),
- val excludedResolutions:List<String> = emptyList(),val maxStreamsPerResolution:Int=3)
+ val excludedResolutions:List<String> = emptyList(),val maxStreamsPerResolution:Int=3,
+ val fastResults:Boolean=false,val targetStreams:Int=3)
 @Service
 class Configurations(val store:Store,val secrets:Secrets,
  private val providers:org.springframework.beans.factory.ObjectProvider<StreamProviders>,
@@ -23,7 +24,8 @@ class Configurations(val store:Store,val secrets:Secrets,
             row["name"].toString(),StreamPreferences((row["max_size"] as? Number)?.toLong(),
                 row["excluded"].toString().split(',').filter { it.isNotEmpty() }.toSet(),
                 row["excluded_resolutions"].toString().split(',').filter { it.isNotEmpty() }.toSet(),
-                (row["per_quality"] as Number).toInt()),
+                (row["per_quality"] as Number).toInt(),(row["fast_results"] as Number).toInt()!=0,
+                (row["target_streams"] as Number).toInt()),
             ProviderCredential { secrets.decrypt(row["secret"].toString(),"provider:$id") })
     }
     override fun isCurrent(configuration:PlaybackConfiguration):Boolean = store.jdbc.queryForObject(
@@ -42,12 +44,15 @@ class Configurations(val store:Store,val secrets:Secrets,
         "excludedSources" to c["excluded"].toString().split(",").filter{it.isNotEmpty()},
         "excludedResolutions" to c["excluded_resolutions"].toString().split(",").filter{it.isNotEmpty()},
         "maxStreamsPerResolution" to c["per_quality"],
+        "fastResults" to ((c["fast_results"] as Number).toInt()!=0),"targetStreams" to c["target_streams"],
         "connectionStatus" to c["connection_status"],"checkedAt" to c["checked_at"])
     fun save(owner:String,b:ConfigurationInput,id:String?=null):Map<String,Any?>{
         if(b.name.trim().length !in 1..80 || b.provider !in providers.getObject().ids() ||
             (b.maxFileSizeBytes!=null && (b.maxFileSizeBytes<1 || b.maxFileSizeBytes>1000000000000000L)) ||
             b.excludedSources.any{it !in sources} || b.excludedResolutions.any { it !in setOf("2160p","1080p","720p","480p","UNKNOWN") } ||
-            b.maxStreamsPerResolution !in 1..20)reject(400,"INVALID_CONFIGURATION")
+            b.maxStreamsPerResolution !in 1..20 || b.targetStreams !in 1..100 ||
+            (b.fastResults && (b.provider!="torbox" || b.targetStreams >
+                (5-b.excludedResolutions.distinct().size)*b.maxStreamsPerResolution)))reject(400,"INVALID_CONFIGURATION")
         val existing=id?.let{owned(it,owner)}
         val key=b.providerKey
         if(existing!=null && existing["provider"]!=b.provider && key==null)reject(400,"INVALID_PROVIDER_KEY")
@@ -64,8 +69,8 @@ class Configurations(val store:Store,val secrets:Secrets,
             store.jdbc.update("UPDATE configurations SET name=?,max_size=?,excluded=? WHERE id=? AND owner=?",
                 b.name.trim(),b.maxFileSizeBytes,b.excludedSources.distinct().joinToString(","),cfgId,owner)
         }
-        store.jdbc.update("UPDATE configurations SET excluded_resolutions=?,per_quality=?,revision=revision+1 WHERE id=? AND owner=?",
-            b.excludedResolutions.distinct().joinToString(","),b.maxStreamsPerResolution,cfgId,owner)
+        store.jdbc.update("UPDATE configurations SET excluded_resolutions=?,per_quality=?,fast_results=?,target_streams=?,revision=revision+1 WHERE id=? AND owner=?",
+            b.excludedResolutions.distinct().joinToString(","),b.maxStreamsPerResolution,if(b.fastResults)1 else 0,b.targetStreams,cfgId,owner)
         safe(owned(cfgId,owner))
         }
     }

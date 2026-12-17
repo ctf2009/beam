@@ -14,7 +14,7 @@ import org.springframework.aot.hint.MemberCategory
 @ImportRuntimeHints(KotlinCollectionHints::class)
 @RegisterReflectionForBinding(
     StreamEntry::class, TorrentEntry::class, DiscoveryResult::class,
-    TorBoxAccountTorrent::class, SearchHistoryEntry::class,
+    TorBoxAccountTorrent::class, TorBoxSavedResult::class, SearchHistoryEntry::class,
     TitleMetadata::class, EpisodeMetadata::class
 )
 class NativeSerializationConfiguration

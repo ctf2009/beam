@@ -1,5 +1,10 @@
 # TorBox execution and account inventory reuse
 
+The newer [fast-results and partial-recovery implementation](torbox-fast-results.md)
+adds incremental candidate-to-link processing and a TorBox-specific private cache
+envelope. The stage-1 batch diagram below records the earlier baseline; incomplete
+results are no longer universally suppressed by the newer implementation.
+
 TorBox resolves up to three candidates concurrently after its cached-hash check.
 Each candidate keeps its own ordered account lookup, cached-only attachment (if
 absent), and inventory validation. After file matching and preference filtering,

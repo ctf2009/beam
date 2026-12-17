@@ -176,9 +176,10 @@ try:
     assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     master = (ROOT / "secrets/master.key").read_bytes()
     paths = []
-    for provider in ("premiumize", "torbox"):
+    for variant, provider in enumerate(("premiumize", "torbox", "torbox")):
         config, _ = user.call("/api/configurations", "POST", {"name": provider, "provider": provider,
-                              "providerKey": "synthetic-provider-secret"}, expected=201)
+                              "providerKey": "synthetic-provider-secret", "fastResults": variant == 2,
+                              "targetStreams": 1 if variant == 2 else 3}, expected=201)
         installation, _ = user.call(f"/api/configurations/{config['id']}/installation")
         path = installation["manifestUrl"].removeprefix(ENV["BEAM_PUBLIC_URL"])
         user.call(path)
@@ -192,6 +193,23 @@ try:
         payload = {"streams": [{"name": "Native probe | 1080p", "description": "Synthetic fixture",
                                "url": "https://media.invalid/native-test.mp4", "behaviorHints": {"notWebReady": False}}],
                    "packDerived": False, "createdAt": int(time.time() * 1000)}
+        if provider == "torbox":
+            version = f"torbox-results-v1:movie-v4:0:{revision}:{ttl}"
+            now = int(time.time() * 1000)
+            content = {"title": {"imdbId": "tt0000001", "type": "movie", "title": "Native probe",
+                                  "startYear": 2026, "endYear": None, "source": "CINEMETA", "sourceId": "tt0000001"},
+                       "episode": None, "seasonEpisodes": []}
+            candidate = {"source": "fixture", "indexerId": None, "rawTitle": "Native.probe.2026.1080p.WEB.H265",
+                         "packageSizeBytes": 1000, "infoHash": "a" * 40}
+            payload = {"content": content, "files": [{"content": content,
+                        "media": {"infoHash": "a" * 40, "releaseTitle": candidate["rawTitle"], "path": "Native.probe.mkv",
+                                  "size": 1000, "facts": {"resolution": "1080p", "source": "WEB", "codec": "H265"}},
+                        "torrentId": 1000, "fileId": 2, "url": "https://media.invalid/native-test.mp4",
+                        "resolvedAt": now, "expiresAt": now + 600000, "packDerived": False}],
+                       "pending": [{"candidate": candidate, "attempts": 0, "retryAt": 0, "reason": "UNSTARTED"}] if variant == 2 else [],
+                       "candidates": [candidate], "settledHashes": [] if variant == 2 else ["a" * 40],
+                       "discoveryComplete": True, "discoveryRetryAt": 0, "discoveryAttempts": 0,
+                       "reason": "TARGET_REACHED" if variant == 2 else "COMPLETE", "createdAt": now, "startedAt": now}
         iv = os.urandom(12)
         encrypted = "v1:" + base64.b64encode(iv + AESGCM(master).encrypt(iv, json.dumps(payload).encode(), ("cache:" + cache_key).encode())).decode()
         db.execute("INSERT INTO content_cache VALUES(?,?,?,?,?)", (cache_key, encrypted, int(time.time() * 1000) + 600000, 1, version))
@@ -203,7 +221,7 @@ try:
         paths.append(stream_path)
     check("both provider manifests, AES-GCM storage and private cache deserialization")
     history, _ = admin.call("/api/admin/search-history")
-    assert len(history["entries"]) == 2 and all(entry["cacheHit"] for entry in history["entries"]), "No cache-hit search history"
+    assert len(history["entries"]) == 3 and all(entry["cacheHit"] for entry in history["entries"]), "No cache-hit search history"
     check("search history serialization and readback")
     before = fingerprint()
     install_certificate(2)

@@ -12,7 +12,8 @@ class ProviderCredential(private val loader:()->String) {
     override fun toString()="[provider credential]"
 }
 data class StreamPreferences(val maxFileSizeBytes:Long?,val excludedSources:Set<String>,
-    val excludedResolutions:Set<String>,val maxStreamsPerResolution:Int)
+    val excludedResolutions:Set<String>,val maxStreamsPerResolution:Int,
+    val fastResults:Boolean=false,val targetStreams:Int=3)
 class PlaybackConfiguration(val id:String,val ownerId:String,val providerId:String,val revision:Long,
     val name:String,val preferences:StreamPreferences,val credential:ProviderCredential)
 

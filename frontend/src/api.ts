@@ -1,5 +1,5 @@
 export type Session={stage:string;authenticated:boolean;account?:{id:string;username:string;role:string;mfaRequired:boolean};csrf?:{headerName:string;token:string};security?:{insecureHttp:boolean}};
-export type Config={id:string;name:string;provider:string;maxFileSizeBytes:number|null;excludedSources:string[];excludedResolutions:string[];maxStreamsPerResolution:number;connectionStatus:string;checkedAt?:number|null};
+export type Config={id:string;name:string;provider:string;maxFileSizeBytes:number|null;excludedSources:string[];excludedResolutions:string[];maxStreamsPerResolution:number;fastResults:boolean;targetStreams:number;connectionStatus:string;checkedAt?:number|null};
 export type Provider={id:string;name:string};
 export type User={id:string;username:string;mfa_enabled:number;change_password:number};
 export type CachePolicy={maxSizeMb:number;maxEntries:number;ttlSeconds:number;movieTtlSeconds:number;retrySeconds:number};

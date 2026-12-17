@@ -34,11 +34,7 @@ class CacheAdministration(private val auth:AuthController,private val store:Stor
     @PostMapping("/{name}/clear") fun clear(@PathVariable name:String,req:HttpServletRequest):CacheClearResult {
         val admin=auth.account(req,"ADMIN",true)
         val cache=ManagedCache.entries.find { it.slug==name } ?: reject(404,"UNKNOWN_CACHE")
-        val deleted=if(cache.prefix==null) metadata.clear(admin.id) else store.atomic {
-            val count=store.jdbc.update("DELETE FROM content_cache WHERE cache_key LIKE ?",cache.prefix+"%")
-            store.audit(admin.id,cache.slug+"-cache","CACHE_CLEARED")
-            count
-        }
+        val deleted=if(cache.prefix==null) metadata.clear(admin.id) else content.clear(cache.prefix,admin.id,cache.slug)
         return CacheClearResult(cache.slug,deleted)
     }
 }
