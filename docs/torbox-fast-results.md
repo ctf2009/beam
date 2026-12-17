@@ -1,9 +1,8 @@
 # TorBox fast results and partial recovery
 
-Implemented locally; deployment and live acceptance are separate steps.
+Current as of release [v0.1.2](https://github.com/ctf2009/beam/releases/tag/v0.1.2).
 
-The reviewed design is shown below. The diagrams describe the intended control
-flow; the implementation details and limits follow.
+The diagrams show the implemented control flow. Provider calls and limits are described below.
 
 ![Fast-results control flow](diagrams/torbox-fast-flow.png)
 
@@ -23,6 +22,8 @@ TorBox processes bounded candidate chains incrementally: account reconciliation,
 
 ![Requested episode priority in normal mode](diagrams/torbox-requested-first.png)
 
+![Partial-result recovery and shared evidence](diagrams/torbox-partial-cache.png)
+
 ## Private cache state
 
 `User Torrent Cache` retains its owner/configuration/episode key, for example:
@@ -39,7 +40,7 @@ The private envelope records validated files and their original resolution/expir
 - A partial fast-results hit also returns immediately while it supplies the configured target.
 - An ordinary partial hit returns its verified successes until recovery is due.
 - Actual candidate failures retry on a later request after 30, 60, 120, 240, then 300 seconds. Endpoint rate budgets still honour longer provider Retry-After cooldowns.
-- Intentionally unstarted/limited work is not a provider failure and has no error backoff. Recovery prioritises low-attempt pending work, with at most 20 candidates and 100 new file links per pass.
+- Intentionally unstarted/limited work is not a provider failure and has no error backoff. Recovery prioritises low-attempt pending work, with at most 20 candidates and a link capacity of 100 less retained usable links per pass.
 - Expired files are never returned. Recovery cannot extend the lifetime of another cached link. With no usable links for the requested video, resolve normally.
 - Incomplete discovery is retried and merged with known candidates; recovered complete discovery does not repeat settled link calls.
 - Partial private results do not populate shared assembled caches. Only a fresh complete pass can populate `Torrent Cache`, including validated files excluded by a user's preferences. Recovery completes the private result but does not publish shared evidence: earlier unfiltered matching facts were not persisted. Other configurations can discover their own results instead of inheriting a preference-filtered shared answer.
@@ -60,4 +61,4 @@ Search history counters distinguish complete hits, partial hits, recovery, targe
 
 17 December 2026: after both review corrections, the full JVM suite completed 173 tests with zero failures/errors and one optional live Cinemeta test skipped. The 22 TorBox pipeline tests include the 100-sibling starvation regression, partial cache recovery, expiry, target cancellation, configuration races and preference validation. The regression verifies 1 requested link plus 99 siblings, no duplicate inventory fetch and accurate pending state for the remaining sibling. A second regression proves that recovering a private result does not hide a previously excluded 2160p release from another configuration.
 
-The preceding implementation passed frontend typecheck/build and all 10 isolated native smoke checks. Release v0.1.2 is built and validated again by the native release workflow before publication. These are synthetic/isolated checks; a release build is not evidence of live Stremio playback.
+The [v0.1.2 release workflow](https://github.com/ctf2009/beam/actions/runs/49965049924) passed frontend typecheck/build, JVM checks, Docker packaging and all 10 isolated native smoke checks. These are synthetic/isolated checks; a release build is not evidence of live Stremio playback.
