@@ -30,7 +30,7 @@ class TorBoxStreamProvider(private val api:TorBoxApi,private val discovery:Candi
     private val caches:ProviderCaches,private val accounts:TorBoxAccountCache,
     private val matchers:ContentMatchers,private val policy:TorBoxCachePolicy,
     private val configurations:PlaybackConfigurations,private val presentation:StreamPresentation,
-    private val telemetry:BeamTelemetry):StreamProvider {
+    private val telemetry:BeamTelemetry,private val operations:TorBoxOperations):StreamProvider {
     override val id="torbox"
     override val displayName="TorBox"
     private val execution=ProviderExecution(2,telemetry)
@@ -72,19 +72,21 @@ class TorBoxStreamProvider(private val api:TorBoxApi,private val discovery:Candi
         count(request,MovieCount.PROVIDER_CACHED,cached.size)
         var complete=found.complete
         var failure:StreamStatus?=null
-        val candidates=mutableListOf<CandidateFiles>()
-        for(candidate in cached.take(20)) {
+        val inventoryBatch=operations.map(cached.take(20)) { candidate ->
             checkCurrent(request,revision)
-            try {
-                val torrent=inventory(request,secret,candidate.infoHash!!)
-                val matches=matcher.matchFiles(content,candidate,torrent.files).also(telemetry::matchingReport).matchedFiles
-                if(matches.isEmpty())count(request,MovieCount.FILE_REJECTED,1)
-                candidates.add(CandidateFiles(torrent,matches))
-            }catch(e:TorBoxFailure){
-                complete=false;failure=StreamStatus.fromUpstream(e.status)
-                count(request,MovieCount.PROVIDER_FAILED,1)
-                if(e.status in setOf("INVALID_CREDENTIALS","MISCONFIGURED","RATE_LIMITED","TIMEOUT"))break
-            }
+            val torrent=inventory(request,secret,candidate.infoHash!!,revision)
+            val matches=matcher.matchFiles(content,candidate,torrent.files).also(telemetry::matchingReport).matchedFiles
+            if(matches.isEmpty())count(request,MovieCount.FILE_REJECTED,1)
+            CandidateFiles(torrent,matches)
+        }
+        val candidates=inventoryBatch.outcomes.mapNotNull { it.value }
+        for(outcome in inventoryBatch.outcomes) outcome.failure?.let {
+            complete=false;failure=StreamStatus.fromUpstream(it)
+            count(request,MovieCount.PROVIDER_FAILED,1)
+        }
+        inventoryBatch.fatalFailure?.let {
+            observeSuppressedCache()
+            throw TorBoxFailure(it)
         }
         count(request,MovieCount.FILES_REQUESTED,candidates.size)
         val matches=candidates.flatMap { it.matches }
@@ -98,22 +100,28 @@ class TorBoxStreamProvider(private val api:TorBoxApi,private val discovery:Candi
         if(selected.size>100)complete=false
         val selectedFiles=selected.take(100).map { it.file }.toSet()
         val resolved=mutableMapOf<FileDescriptor,ProviderFile>()
-        for(candidate in candidates) {
+        val linkBatch=operations.map(candidates.filter { candidate -> candidate.torrent.files.any { it in selectedFiles } }) { candidate ->
             val files=candidate.torrent.files.filter { it in selectedFiles }
-            if(files.isEmpty())continue
             checkCurrent(request,revision)
-            try {
-                val links=measured(TraceStage.TORBOX_LINKS) { api.links(secret,candidate.torrent.id,files.map { it.id }) }
-                if(links.size!=files.size){complete=false;failure=StreamStatus.UNAVAILABLE}
-                for(file in files)links[file.id]?.let { resolved[file]=ProviderFile(file.path,file.size,it) }
-            }catch(e:TorBoxFailure){
-                complete=false;failure=StreamStatus.fromUpstream(e.status)
-                if(e.status in setOf("INVALID_CREDENTIALS","MISCONFIGURED","RATE_LIMITED","TIMEOUT"))break
-            }
+            val links=measured(TraceStage.TORBOX_LINKS) { api.links(secret,candidate.torrent.id,files.map { it.id }) }
+            files to links
         }
+        for(outcome in linkBatch.outcomes) {
+            if(outcome.failure!=null) {
+                complete=false;failure=StreamStatus.fromUpstream(outcome.failure)
+                count(request,MovieCount.PROVIDER_FAILED,1)
+                continue
+            }
+            val (files,links)=outcome.value!!
+            if(links.size!=files.size){complete=false;failure=StreamStatus.UNAVAILABLE}
+            for(file in files)links[file.id]?.let { resolved[file]=ProviderFile(file.path,file.size,it) }
+        }
+        linkBatch.fatalFailure?.let { complete=false;failure=StreamStatus.fromUpstream(it) }
+        if(!complete)observeSuppressedCache()
         checkCurrent(request,revision)
         var streams=emptyList<PlayableStream>();var packDerived=false
         for((videoId,rows) in grouped) {
+            checkCurrent(request,revision)
             val episodeContent=rows.first().content
             val chosen=selected.filter { videoId(it.content)==videoId && it.file in resolved }
             val presented=presentation.format(episodeContent,chosen.map { it.media to resolved.getValue(it.file) })
@@ -122,38 +130,50 @@ class TorBoxStreamProvider(private val api:TorBoxApi,private val discovery:Candi
                 val video=VideoRequest.parse(request.video.key.type,videoId)?:continue
                 val target=caches.session(id,PlaybackRequest(video,request.configuration),revision,matcher.cacheVersion,policy.linkCacheTtlSeconds)
                 target.saveContentIfAbsent(episodeContent,rows.map { it.media })
+                checkCurrent(request,revision)
                 if(target.saveStreamsIfAbsent(presented,chosen.any { it.packDerived }) && episodeContent.episode!=null)count(request,MovieCount.EPISODES_PREPARED,1)
             }
         }
         return StreamResult(if(streams.isNotEmpty())StreamStatus.FOUND else failure?:StreamStatus.NOT_FOUND,streams,packDerived=packDerived)
     }
-    private fun inventory(request:PlaybackRequest,secret:String,hash:String):TorBoxTorrent {
+    private fun inventory(request:PlaybackRequest,secret:String,hash:String,revision:String):TorBoxTorrent {
         val accountIdentity=java.security.MessageDigest.getInstance("SHA-256")
             .digest(secret.toByteArray()).joinToString("") { "%02x".format(it) }
-        return attachmentLocks.withLock("$accountIdentity:$hash") { reconcileInventory(request,secret,hash) }
+        return attachmentLocks.withLock("$accountIdentity:$hash") { reconcileInventory(request,secret,hash,revision) }
     }
-    private fun reconcileInventory(request:PlaybackRequest,secret:String,hash:String):TorBoxTorrent {
+    private fun reconcileInventory(request:PlaybackRequest,secret:String,hash:String,revision:String):TorBoxTorrent {
         val mapping=accounts.get(request,hash)
         telemetry.observeCache("torbox-account-torrent",mapping!=null)
-        var id=mapping?.takeIf { it.hash==hash }?.torrentId
+        val id=mapping?.takeIf { it.hash==hash }?.torrentId
         if(id!=null) {
-            try { return measured(TraceStage.TORBOX_INVENTORY) { api.inventory(secret,id!!,hash) } }
-            catch(e:TorBoxFailure){if(e.status!="NOT_FOUND")throw e;accounts.remove(request,hash);id=null}
+            try { return measured(TraceStage.TORBOX_INVENTORY) { checkCurrent(request,revision);api.inventory(secret,id,hash) } }
+            catch(e:TorBoxFailure){if(e.status!="NOT_FOUND")throw e;accounts.remove(request,hash)}
         }
         // Reconcile account state before attaching, including after a previous ambiguous HTTP timeout.
-        id=measured(TraceStage.TORBOX_INVENTORY) { api.findExisting(secret,hash) }
-        if(id==null) {
-            id=try { measured(TraceStage.TORBOX_ATTACH) { api.attachCached(secret,hash) } }
+        val existing=measured(TraceStage.TORBOX_INVENTORY) { checkCurrent(request,revision);api.findExisting(secret,hash) }
+        val torrent=existing ?: run {
+            val attachedId=try { measured(TraceStage.TORBOX_ATTACH) { checkCurrent(request,revision);api.attachCached(secret,hash) } }
             catch(e:TorBoxFailure){
                 if(e.status!="CONFLICT")throw e
-                measured(TraceStage.TORBOX_INVENTORY) { api.findExisting(secret,hash) }?:throw TorBoxFailure("UNAVAILABLE")
+                val reconciled=measured(TraceStage.TORBOX_INVENTORY) { checkCurrent(request,revision);api.findExisting(secret,hash) }
+                    ?:throw TorBoxFailure("UNAVAILABLE")
+                saveMapping(request,hash,reconciled)
+                return reconciled
             }
+            measured(TraceStage.TORBOX_INVENTORY) { checkCurrent(request,revision);api.inventory(secret,attachedId,hash) }
         }
-        val torrent=measured(TraceStage.TORBOX_INVENTORY) { api.inventory(secret,id!!,hash) }
-        if(configurations.isCurrent(request.configuration) && !Thread.currentThread().isInterrupted)accounts.save(request,hash,torrent.id)
+        saveMapping(request,hash,torrent)
         return torrent
     }
+    private fun saveMapping(request:PlaybackRequest,hash:String,torrent:TorBoxTorrent) {
+        ProviderDeadline.remainingNanos()
+        if(configurations.isCurrent(request.configuration) && !Thread.currentThread().isInterrupted)accounts.save(request,hash,torrent.id)
+    }
+    private fun observeSuppressedCache() {
+        io.opentelemetry.context.Context.current().get(SearchObservation.KEY)?.count("TORBOX_ASSEMBLED_CACHE_SUPPRESSED_INCOMPLETE",1)
+    }
     private fun checkCurrent(request:PlaybackRequest,revision:String) {
+        ProviderDeadline.remainingNanos()
         if(Thread.currentThread().isInterrupted)throw TorBoxFailure("TIMEOUT")
         if(!configurations.isCurrent(request.configuration) || discovery.revision()!=revision)throw TorBoxFailure("CONFIGURATION_CHANGED")
     }

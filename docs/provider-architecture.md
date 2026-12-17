@@ -1,5 +1,7 @@
 # Provider and playback architecture
 
+TorBox update (17 December 2026, local implementation): see [bounded execution and inventory reuse](torbox-performance.md) for the provider-specific flow, limits and cancellation rules. TorBox and Premiumize are both implemented; the older baseline below predates TorBox.
+
 Local extension, 2 December 2026 (tested and deployed on 2 December 2026): `ContentMatcher.selectAll` returns
 validated files with matched episode metadata. `SeasonPackValidation` handles explicit
 single-season packs. Discovery searches episode then season with separate Indexer Cache

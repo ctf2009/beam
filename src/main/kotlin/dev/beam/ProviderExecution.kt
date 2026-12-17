@@ -36,8 +36,9 @@ internal class ProviderExecution(private val parallelism:Int,private val telemet
                     existing.waiters++;existing
                 } else {
                     if(jobs.size>=capacity)return@measure StreamResult(StreamStatus.BUSY).also { span.outcome(it.status.name) }
+                    val deadline=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(timeoutMs)
                     val task=FutureTask<StreamResult> {
-                        context.makeCurrent().use {
+                        context.with(ProviderDeadline.KEY,deadline).makeCurrent().use {
                             telemetry.measure(TraceStage.PROVIDER_QUEUE) { queue ->
                                 context.get(SearchObservation.KEY)?.count("QUEUED_PROVIDER_REQUESTS",1)
                                 slots.acquire()
