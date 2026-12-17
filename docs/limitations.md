@@ -1,6 +1,6 @@
 # Current limitations
 
-Updated 10 December 2026. The operator has confirmed real playback on the native home deployment. This does not establish compatibility with every title or platform.
+Updated for v0.1.2, 17 December 2026. The operator has confirmed real playback on the native home deployment. This does not establish compatibility with every title or platform.
 
 | Area | Current limitation | Next investigation |
 | --- | --- | --- |
@@ -8,9 +8,9 @@ Updated 10 December 2026. The operator has confirmed real playback on the native
 | Alternative titles | Strict matching can reject the Marvels prefix on Spidey. | Verified aliases tied to the same series identity. |
 | Numbering | Catalogues can count stories separately from paired broadcasts. Digits alone do not prove identity. | Explicit evidence or reviewed mappings; retain conservative rejection. |
 | Packs | Multi-season packs and ambiguous duplicate main files are excluded. | Broaden supported cases with regression examples. |
-| TorBox latency | Account reconciliation, inventory and link requests require more steps. One episode probe took 8.3 seconds versus Premiumize's 3.5 seconds; repeat private-cache hits were about 1 ms. The operator also observes faster Premiumize resolution. | Bounded concurrency and fresh account-list inventory reuse are implemented in the local development branch; deployment and live acceptance remain pending. See [execution details](torbox-performance.md). These timings are earlier observations, not general benchmarks. |
+| TorBox latency | Account reconciliation, inventory and link requests require more steps. One episode probe took 8.3 seconds versus Premiumize's 3.5 seconds; repeat private-cache hits were about 1 ms. The operator also observes faster Premiumize resolution. | Bounded concurrency, direct fresh account-list-row reuse, partial private recovery and opt-in Fast results shipped in v0.1.2. Shared account-list scans and cross-request inventory caching remain unimplemented; representative performance and expiry acceptance remain open. See [execution details](torbox-performance.md). These timings are earlier observations, not general benchmarks. |
 | Discovery | Configured indexers, challenges and timeouts determine coverage and cold latency. | Indexer selection and partial-result deadlines. Native compilation does not remove network delays. |
-| Link expiry | Home Premiumize TTL is 16 hours; source default is one hour. TorBox defaults to 30 minutes. Neither is a provider guarantee. | Continue expiry observations; refresh cached links when needed. |
+| Link expiry | Home Premiumize TTL is 16 hours; source default is one hour. TorBox defaults to 30 minutes; the recorded home trial is 16 hours. Neither is a provider guarantee. | Continue expiry observations; refresh cached links when needed. |
 | Providers | One provider per configuration/addon. | Aggregation, automatic provider fallback and Usenet remain unimplemented. |
 | Metadata | Cinemeta is implemented. | TMDB remains deferred. |
 | Native | Linux amd64 validated; executable requires compatible libc/libz. Some JVM GC notification metrics are unavailable. | Validate other architectures and meaningful native runtime metrics. |

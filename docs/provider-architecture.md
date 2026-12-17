@@ -29,7 +29,7 @@ StreamResult contains a Beam status, streams and whether the private cache suppl
 | Provider resolves links from already discovered candidates | Hides HTTP calls but forces discovery before provider short-circuit caches, or leaks those caches back to the caller. Rejected. |
 | Provider resolves the requested cached streams | Provider owns its API sequence and content caches, while using shared discovery/matching/presentation components as needed. Selected. |
 
-A future provider can make one call, several calls or use different caches. It need not use ProviderCaches or PremiumizeApi. No TorBox or Real-Debrid implementation is included.
+A future provider can make one call, several calls or use different caches. It need not use ProviderCaches or PremiumizeApi. TorBox is implemented behind the same contract; Real-Debrid is not.
 
 ## Responsibilities in the source
 
@@ -42,7 +42,7 @@ A future provider can make one call, several calls or use different caches. It n
 | CandidateDiscovery / ProwlarrCandidateDiscovery | Resolve metadata, choose search strategy, consult/populate Indexer Cache, discover candidates. |
 | MetadataAdapter | Existing Cinemeta adapter boundary; TMDB remains deferred. |
 | SearchSource and Prowlarr search strategies | Existing indexer/source and generic/structured query boundaries. |
-| ContentMatcher / MovieContentMatcher / SingleEpisodeContentMatcher | Select the matching rules by media type; preserve conservative movie and single-episode validation. |
+| ContentMatcher / MovieContentMatcher / SingleEpisodeContentMatcher | Select the matching rules by media type; preserve conservative movie/episode validation and supported single-season pack matching. |
 | StreamPresentation | File-size/source/resolution filters, deduplication, ranking, caps and friendly labels. |
 | PremiumizeApi / PremiumizeClient | Provider-specific HTTP transport and payload parsing. Never called by PlaybackService. |
 | ProviderCaches / ProviderCacheSession | Optional typed storage helper used inside Premiumize; shared facts and encrypted private streams. |
@@ -73,7 +73,7 @@ Illustrative response (fake URL):
 {"streams":[{"name":"Beam · 1080p","description":"The Matrix (1999)\nBluRay · 2.00 GB","url":"https://example.invalid/private-movie","behaviorHints":{}}]}
 ```
 
-For an episode, the input is /stream/series/tt0944947:1:2.json. The single-episode matcher requires the correct series and S01E02. Season packs, combined episodes and multiple main videos remain rejected.
+For an episode, the input is /stream/series/tt0944947:1:2.json. The single-episode matcher requires the correct series and S01E02. Explicit single-season packs are supported and each file is checked against known episode metadata. Combined episodes, multi-season packs and ambiguous duplicate main files remain rejected.
 
 ## Cache ownership and compatibility
 
@@ -84,7 +84,7 @@ Premiumize's existing keys, JSON shapes, encryption context and versions are pre
 - User Torrent Cache: beam:user-torrent:USER_ID:CONFIG_ID:movie:tt0133093
 - Episode equivalents use series:tt0944947:1:2.
 
-Premiumize shared facts retain 24 hours. Its private policy defaults to 3,600 seconds; the existing local 31,536,000-second expiry experiment is unchanged. Reads do not extend expiry. Private versioning includes configuration revision and TTL. Shared/indexer versions retain movie-v4 or single-episode-v1 plus discovery revision.
+Premiumize shared facts retain 24 hours. Its private policy defaults to 3,600 seconds; deployments can override it. The old 365-day experiment is retired. Reads do not extend expiry. Private versioning includes configuration revision and TTL. Shared/indexer versions retain movie-v4 or single-episode-v1 plus discovery revision.
 
 The optional helper isolates other providers with an additional provider segment, for example beam:torrent:fixture:movie:tt0133093. Premiumize keeps its legacy namespace to preserve existing entries. Cross-provider sharing is deliberately not assumed. The helper currently supplies a 24-hour shared policy; a future provider can use different internal storage/policy without changing StreamProvider.
 
