@@ -20,7 +20,7 @@ def arrow(d,x,y,xx,yy):
   sign=1 if xx>x else -1
   d.polygon([(xx,yy),(xx-sign*12,yy-6),(xx-sign*12,yy+6)],fill='#426c93')
  else: d.polygon([(xx,yy),(xx-6,yy-12),(xx+6,yy-12)],fill='#426c93')
-im,d=canvas(1290,'Fast results: collect enough, then return','PROPOSAL | TorBox only | Example target: 3 playable streams for the requested episode')
+im,d=canvas(1290,'Fast results: collect enough, then return','v0.1.2 | TorBox only | Example target: 3 playable streams for the requested episode')
 box(d,200,130,1200,90,['Authenticate, load configuration, read User Torrent Cache','Cached eligible results already meet target? Return them.'])
 arrow(d,800,220,800,265)
 box(d,200,265,1200,90,['Otherwise reuse usable links and resolve remaining work','Normal metadata/discovery, cached-only provider checks and HTTP limits'])
@@ -39,7 +39,7 @@ box(d,60,1020,700,80,['Return one normal Stremio JSON response','No later additi
 box(d,840,860,700,240,['Next request:','Target still satisfied -> cached return','Below target -> recover unfinished work','Keep real-error backoff / Retry-After','Never renew an old link by retrying','Other pack episodes do not count'])
 box(d,200,1150,1200,85,['Trade-off: faster response may miss a slower, better release','This does not shorten a Prowlarr search before candidates become available.'],'#fce7e7')
 im.save(out/'torbox-fast-flow.png')
-im,d=canvas(1540,'Fast results: first request and repeat request','PROPOSED SEQUENCE | A, C and D succeed; B rejected; E interrupted; F not started')
+im,d=canvas(1540,'Fast results: first request and repeat request','v0.1.2 SEQUENCE | A, C and D succeed; B rejected; E interrupted; F not started')
 xs=[120,450,800,1150,1480]; names=['Stremio','Beam','User Torrent Cache','TorBox workers','TorBox API']
 for x,name in zip(xs,names):
  box(d,x-108,125,216,58,[name])
@@ -88,3 +88,17 @@ arrow(d,800,710,800,760)
 box(d,200,760,1200,100,['Save separate encrypted User Torrent Cache entries per episode','Return episode 1 to Stremio; no sibling URL appears in its result'])
 box(d,200,900,1200,80,['Fast results ON: requested links only; no sibling phase','Safety cap remains 100; optional pre-seeding cannot starve playback.'],'#dff4e8')
 im.save(out/'torbox-requested-first.png')
+
+
+im,d=canvas(1080,'TorBox partial recovery: private success, shared evidence','v0.1.2 | A succeeds; B fails; the next eligible request retries B')
+box(d,200,130,1200,100,['Stremio requests one episode; all playback caches miss','Discover candidates; confirm cached hashes; validate inventories'])
+arrow(d,800,230,800,275)
+box(d,200,275,1200,100,['A resolves a playable link; B fails','Save A + original expiry + pending B in encrypted User Torrent Cache'])
+arrow(d,800,375,800,420)
+box(d,200,420,1200,100,['Repeat before retry time: return A if still valid','Retry due: keep A; recheck B availability, inventory and missing links'])
+arrow(d,800,520,800,565)
+box(d,200,565,1200,100,['B succeeds: private result can become COMPLETE','A keeps its original expiry; return the requested episode only'])
+arrow(d,800,665,800,710)
+box(d,200,710,1200,135,['Do not promote this recovered result to shared Torrent Cache','Earlier private files were filtered for the original user','Earlier unfiltered matching evidence is not persisted'],'#fff0d9')
+box(d,200,900,1200,115,['Only a fresh complete pass can populate shared Torrent Cache','Another configuration can use discovery if that shared entry is absent','No API keys, account IDs or private links enter shared entries'],'#dff4e8')
+im.save(out/'torbox-partial-cache.png')

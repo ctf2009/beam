@@ -1,15 +1,8 @@
 # TorBox execution and account inventory reuse
 
-The newer [fast-results and partial-recovery implementation](torbox-fast-results.md)
-adds incremental candidate-to-link processing and a TorBox-specific private cache
-envelope. The stage-1 batch diagram below records the earlier baseline; incomplete
-results are no longer universally suppressed by the newer implementation.
+Current as of [v0.1.2](https://github.com/ctf2009/beam/releases/tag/v0.1.2). TorBox processes bounded candidate chains incrementally: account reconciliation, validated inventory, matching and requested-file links. One candidate may resolve links while another is still fetching inventory. The collector applies ranking, deduplication and caps to collected results.
 
-TorBox resolves up to three candidates concurrently after its cached-hash check.
-Each candidate keeps its own ordered account lookup, cached-only attachment (if
-absent), and inventory validation. After file matching and preference filtering,
-independent per-torrent link batches can overlap. Results are assembled in original
-candidate order, regardless of HTTP completion order.
+[Fast results and partial recovery](torbox-fast-results.md) describes the opt-in target and encrypted cache state. With Fast results off, all admitted requested-episode chains settle before optional sibling links use the remaining budget. Fast mode resolves requested links only and cancels/joins remaining work when its target is satisfied.
 
 `BEAM_TORBOX_OPERATION_CONCURRENCY` defaults to **3**, accepts **1–3**, and controls
 both candidate workers and the maximum HTTP calls sharing a credential. The HTTP
@@ -19,7 +12,7 @@ does not infer whether different tokens belong to the same account.
 
 The existing limits remain: two active TorBox resolutions, admission capacity 64,
 45 seconds including admission, at most 100 eligible hashes, 20 cached candidates
-and 100 selected files. Each HTTP timeout is the smaller of eight seconds and the
+and link capacity of 100 less retained usable files. Each HTTP timeout is the smaller of eight seconds and the
 remaining request budget. Cancellation interrupts blocking HTTP/lock waits and
 waits for owned child workers to exit. Exact private request coalescing is unchanged.
 
@@ -74,15 +67,13 @@ There is no automatic retry or sleeping with an HTTP permit held.
 
 Authentication/entitlement errors, rate limiting, timeout and configuration changes
 stop new candidate work and cancel sibling workers. Ordinary candidate failures
-allow independent candidates to complete. Successful link results already obtained
-can still be returned, but incomplete assembled results are not written to shared
-or private playback caches. Existing TTLs and completeness rules are unchanged.
+allow independent candidates to complete. Ordinary candidate failures can retain independently verified successes in the encrypted private cache with pending work and bounded request-triggered retry. Auth/misconfiguration fails closed and invalidates the private result; timeout or configuration changes prohibit final writes. A 429 stops new calls and preserves permitted partial successes with cooldown. Only fresh complete passes populate shared evidence; completing a private recovery does not. See the [cache rules](torbox-fast-results.md).
 
 ## Observability and validation
 
 Search history records the `beam.torbox.queue` stage and counts for HTTP calls,
 account pages, peak active calls under the token gate, local/upstream throttling,
-cancelled operations/batches and incomplete assembled-cache suppression. No
+cancelled operations/batches, complete/partial cache hits, recovery, reused/expired links, target completion and cache-write suppression. No
 credentials, hashes or private URLs are included in those labels.
 
 Tests use disposable databases and fake transports. They cover bounded overlap,
@@ -93,21 +84,8 @@ comparisons demonstrate scheduler overlap, not a prediction of live TorBox laten
 
 Live deployment and real Stremio acceptance are separate from local test results.
 
-## Local verification (17 December 2026)
+## Verification
 
-The full JVM suite passed. After the final cache-write cancellation checks, all
-38 focused TorBox/provider execution tests passed again. The frontend typecheck
-and build passed. One existing 200 ms discovery timing test initially timed out
-under concurrent native compilation; the full rerun passed without that load.
+The [v0.1.2 release workflow](https://github.com/ctf2009/beam/actions/runs/49965049924) passed JVM/frontend/Docker checks and all 10 isolated native smoke tests. The JVM suite contains 173 tests, zero failures/errors and one optional live Cinemeta skip. Regression coverage includes requested-episode capacity before sibling pre-seeding and safe shared-cache behavior after private recovery.
 
-Five runs of six synthetic 100 ms calls gave median 618 ms with concurrency 1 and
-206 ms with concurrency 3 on the development machine. The observed p95 values
-were 1920 ms and 207 ms respectively; the sequential outlier occurred during
-concurrent build activity. This is scheduler evidence, not a TorBox service SLA.
-
-The final Linux amd64 native build passed all 10 isolated acceptance checks with
-external networking disabled, including login/CSRF, both provider manifests,
-encrypted cache readback, history, TLS reload and restart persistence. These checks
-use fixture cache entries, not live TorBox resolution. The native binary SHA-256 is
-`f8078c027bb1a9bf2ab096b9f8f79b6f55c89b56ff1c4fb986df0b0a3b4bed22`.
-No live deployment or real-provider acceptance is implied by these tests.
+Earlier controlled measurements of six synthetic 100 ms calls showed median 618 ms with concurrency 1 and 206 ms with concurrency 3 over five runs. They demonstrate overlap, not live-provider latency or an SLA. Production speed and link expiry still need representative measurements.

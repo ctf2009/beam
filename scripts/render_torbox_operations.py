@@ -1,63 +1,50 @@
-"""Render the TorBox execution diagram (requires Pillow)."""
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
+out=Path(__file__).resolve().parents[1] / 'docs/diagrams'
+def font(n):
+ for name in ('DejaVuSans.ttf','segoeui.ttf'):
+  try: return ImageFont.truetype(name,n)
+  except OSError: pass
+ raise RuntimeError('Install DejaVu Sans or Segoe UI to render the diagrams')
+def canvas(h,title,subtitle):
+ im=Image.new('RGB',(1600,h),'#f6f8fc'); d=ImageDraw.Draw(im)
+ d.text((800,24),title,font=font(33),anchor='mt',fill='#18344e')
+ d.text((800,75),subtitle,font=font(22),anchor='mt',fill='#586c82')
+ return im,d
+def box(d,x,y,w,h,lines,color='#e5efff'):
+ d.rounded_rectangle((x,y,x+w,y+h),radius=14,fill=color,outline='#55759a',width=2)
+ for i,s in enumerate(lines): d.text((x+w/2,y+14+31*i),s,font=font(23),anchor='mt',fill='#18344e')
+def arrow(d,x,y,xx,yy):
+ d.line((x,y,xx,yy),fill='#426c93',width=3)
+ if y==yy:
+  sign=1 if xx>x else -1
+  d.polygon([(xx,yy),(xx-sign*12,yy-6),(xx-sign*12,yy+6)],fill='#426c93')
+ else: d.polygon([(xx,yy),(xx-6,yy-12),(xx+6,yy-12)],fill='#426c93')
 
-image = Image.new("RGB", (1500, 1220), "#f6f8fc")
-draw = ImageDraw.Draw(image)
-
-
-def font(size):
-    for name in ("DejaVuSans.ttf", "segoeui.ttf"):
-        try:
-            return ImageFont.truetype(name, size)
-        except OSError:
-            pass
-    raise RuntimeError("Install DejaVu Sans or Segoe UI to render the diagram")
-
-
-def box(x, y, width, height, text, fill="#e5efff"):
-    draw.rounded_rectangle((x, y, x + width, y + height), radius=16,
-                           fill=fill, outline="#55759a", width=2)
-    lines = text.split("\n")
-    top = y + (height - len(lines) * 32) / 2
-    for line in lines:
-        draw.text((x + width / 2, top), line, font=font(23), fill="#18344e", anchor="mt")
-        top += 32
-
-
-def arrow(x1, y1, x2, y2):
-    draw.line((x1, y1, x2, y2), fill="#426c93", width=4)
-    draw.polygon([(x2, y2), (x2 - 7, y2 - 12), (x2 + 7, y2 - 12)], fill="#426c93")
-
-
-draw.text((750, 28), "TorBox: bounded concurrency and fresh inventory reuse",
-          font=font(34), fill="#18344e", anchor="mt")
-draw.text((750, 78), "Local implementation - deployment and live acceptance remain separate",
-          font=font(21), fill="#586c82", anchor="mt")
-box(260, 125, 980, 100, "Authenticate, check Beam caches, resolve metadata / discovery\nValidate release candidates, then check TorBox cached hashes")
-draw.text((750, 245), "Independent candidate chains overlap; at most 3 workers per request",
-          font=font(23), fill="#18344e", anchor="mt")
-box(65, 295, 650, 80, "A: account-ID mapping MISS")
-box(785, 295, 650, 80, "B: account-ID mapping MISS")
-arrow(390, 375, 390, 410)
-arrow(1110, 375, 1110, 410)
-box(65, 410, 650, 105, "Scan account pages for the hash of A\nCompleted scan establishes A is absent")
-box(785, 410, 650, 105, "Scan account pages for the hash of B\nMatching row includes ID + files + readiness")
-arrow(390, 515, 390, 550)
-arrow(1110, 515, 1110, 550)
-box(65, 550, 650, 100, "Attach A with add_only_if_cached=true\nNo queued mode; no uncached transfer", "#fff0d9")
-box(785, 550, 650, 100, "Validate and reuse that row directly\nNo attachment; no duplicate targeted GET", "#dff4e8")
-arrow(390, 650, 390, 685)
-arrow(1110, 650, 1110, 685)
-box(65, 685, 650, 100, "GET inventory using the new torrent ID\nValidate flags, file IDs, paths and sizes")
-box(785, 685, 650, 100, "Save encrypted account-ID mapping\nMatch eligible video files")
-arrow(390, 785, 390, 820)
-box(65, 820, 650, 80, "Save account-ID mapping; match files")
-draw.line((1110, 785, 1110, 930), fill="#426c93", width=4)
-draw.line((390, 900, 390, 930), fill="#426c93", width=4)
-draw.line((390, 930, 1110, 930), fill="#426c93", width=4)
-arrow(750, 930, 750, 955)
-box(260, 955, 980, 95, "Combine matches; apply preferences, ranking and caps\nRequest selected file IDs; independent link batches overlap")
-arrow(750, 1050, 750, 1080)
-box(260, 1080, 980, 95, "Assemble in candidate order; cache complete results; return to Stremio\nEvery HTTP call shares the credential-wide limit (default 3)", "#dff4e8")
-image.save(Path(__file__).resolve().parents[1] / "docs/diagrams/torbox-operations.png")
+im,d=canvas(1320,'TorBox execution: incremental requested links first','v0.1.2 | Up to 3 candidate workers and 3 HTTP calls per credential')
+box(d,200,125,1200,100,['Authenticate, read caches, resolve missing metadata / discovery','Validate release candidates; check TorBox cached hashes'])
+box(d,50,285,720,100,['A: account-ID mapping miss','Complete account scan establishes absence'])
+box(d,830,285,720,100,['B: account-ID mapping miss','Account scan finds a fresh complete inventory row'])
+arrow(d,410,385,410,425);arrow(d,1190,385,1190,425)
+box(d,50,425,720,120,['Attach with add_only_if_cached=true','Fetch targeted inventory; validate flags and files','Save encrypted account-ID mapping'])
+box(d,830,425,720,120,['Validate and reuse that row directly','No attachment or second targeted inventory GET','Save encrypted account-ID mapping'])
+arrow(d,410,545,410,585);arrow(d,1190,545,1190,585)
+box(d,50,585,720,110,['Match A; apply preferences and caps','Resolve requested-episode links immediately','Other candidate inventories may still be running'])
+box(d,830,585,720,110,['Match B; apply preferences and caps','Resolve requested-episode links immediately','Other candidate inventories may still be running'])
+box(d,200,760,1200,100,['Collect outcomes serially; rank and deduplicate requested streams','Shared link capacity: 100 less retained usable links'])
+box(d,50,930,720,140,['FAST ON: target met?','Stop new work; cancel and join owned workers','Never fetch optional sibling links','Target unmet? Return fewer after exhaustion'],'#dff4e8')
+box(d,830,930,720,140,['FAST OFF: requested phase settled?','Then fetch siblings using remaining capacity','Reuse matched inventories; no extra inventory call','Never let siblings starve the requested episode'],'#fff0d9')
+box(d,200,1140,1200,115,['Check deadline / revision; commit permitted private successes','Shared evidence only from a fresh complete pass','Return one Stremio response; no detached background completion'])
+d.line((800,225,800,250,410,250),fill='#426c93',width=3)
+d.line((800,250,1190,250),fill='#426c93',width=3)
+arrow(d,410,250,410,285);arrow(d,1190,250,1190,285)
+d.line((410,695,410,725,800,725),fill='#426c93',width=3)
+d.line((1190,695,1190,725,800,725),fill='#426c93',width=3)
+arrow(d,800,725,800,760)
+d.line((800,860,800,895,410,895),fill='#426c93',width=3)
+d.line((800,895,1190,895),fill='#426c93',width=3)
+arrow(d,410,895,410,930);arrow(d,1190,895,1190,930)
+d.line((410,1070,410,1105,800,1105),fill='#426c93',width=3)
+d.line((1190,1070,1190,1105,800,1105),fill='#426c93',width=3)
+arrow(d,800,1105,800,1140)
+im.save(out/'torbox-operations.png')
