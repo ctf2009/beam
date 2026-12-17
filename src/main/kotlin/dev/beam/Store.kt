@@ -29,6 +29,8 @@ class Store(val jdbc:JdbcTemplate, private val tx:TransactionTemplate) {
         if("excluded_resolutions" !in configColumns)jdbc.execute("ALTER TABLE configurations ADD COLUMN excluded_resolutions TEXT NOT NULL DEFAULT ''")
         if("per_quality" !in configColumns)jdbc.execute("ALTER TABLE configurations ADD COLUMN per_quality INTEGER NOT NULL DEFAULT 3")
         migrateProviderConstraint()
+        if("fast_results" !in configColumns)jdbc.execute("ALTER TABLE configurations ADD COLUMN fast_results INTEGER NOT NULL DEFAULT 0")
+        if("target_streams" !in configColumns)jdbc.execute("ALTER TABLE configurations ADD COLUMN target_streams INTEGER NOT NULL DEFAULT 3")
         jdbc.execute("CREATE TABLE IF NOT EXISTS audit(id TEXT PRIMARY KEY,actor TEXT NOT NULL,target TEXT NOT NULL,action TEXT NOT NULL,at INTEGER NOT NULL)")
     }
     /** Registered providers are validated by the application, not a fixed SQL enum. No content/key changes. */

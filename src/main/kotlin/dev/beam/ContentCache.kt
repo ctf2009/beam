@@ -8,6 +8,22 @@ import tools.jackson.module.kotlin.KotlinModule
 /** JSON key/value storage. Freshness is fixed at insertion; private values use authenticated encryption. */
 @Component
 class ContentCache(private val store: Store, private val secrets: Secrets) {
+    private var clearGeneration=0L
+    private class StaleCommit:RuntimeException()
+    @Synchronized fun generation()=clearGeneration
+    /** Serialise cache clearing and revision-checked multi-entry recovery commits. */
+    @Synchronized fun commit(generation:Long,valid:()->Boolean,action:()->Unit):Boolean {
+        if(generation!=clearGeneration)return false
+        return try { store.atomic {
+            if(!valid())false else { action();if(!valid())throw StaleCommit();true }
+        } } catch(_:StaleCommit) { false }
+    }
+    @Synchronized fun clear(prefix:String,actor:String,label:String):Int = store.atomic {
+        clearGeneration++
+        val count=store.jdbc.update("DELETE FROM content_cache WHERE cache_key LIKE ?",prefix+"%")
+        store.audit(actor,label+"-cache","CACHE_CLEARED")
+        count
+    }
     private val mapper = JsonMapper.builder().addModule(KotlinModule.Builder().build()).build()
     init {
         store.jdbc.execute("""CREATE TABLE IF NOT EXISTS content_cache(
@@ -40,7 +56,7 @@ class ContentCache(private val store: Store, private val secrets: Secrets) {
     @Synchronized fun <T:Any> putIfAbsent(key:String,value:T,type:Class<T>,ttlSeconds:Long,version:String,privateValue:Boolean=false):Boolean {
         return get(key,type,version,privateValue)==null && put(key,value,ttlSeconds,version,privateValue)
     }
-    fun remove(key:String) { store.jdbc.update("DELETE FROM content_cache WHERE cache_key=?",key) }
+    @Synchronized fun remove(key:String) { store.jdbc.update("DELETE FROM content_cache WHERE cache_key=?",key) }
     @Scheduled(fixedDelay = 300000)
     fun cleanup() { cleanupAt(System.currentTimeMillis()) }
     internal fun cleanupAt(now: Long) = store.jdbc.update("DELETE FROM content_cache WHERE cache_key IN (SELECT cache_key FROM content_cache WHERE expires_at<=? ORDER BY expires_at LIMIT 500)",now)

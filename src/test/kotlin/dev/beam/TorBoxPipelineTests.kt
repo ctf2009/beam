@@ -32,6 +32,9 @@ class TorBoxPipelineTests {
     @Autowired lateinit var configs:Configurations
     @Autowired lateinit var cache:ContentCache
     @Autowired lateinit var history:SearchHistory
+    @Autowired lateinit var resultCache:TorBoxResultCache
+    @MockitoBean lateinit var clock:TorBoxTime
+    private var now=System.currentTimeMillis()+60000
     @MockitoBean lateinit var api:TorBoxApi
     @MockitoBean lateinit var discovery:CandidateDiscovery
     private val json=JsonMapper.builder().build()
@@ -39,6 +42,8 @@ class TorBoxPipelineTests {
     private val video=VideoRequest.parse("movie","tt0133093")!!
     private val title=TitleMetadata("tt0133093","movie","The Matrix",1999,null,"CINEMETA","tt0133093")
     @BeforeEach fun setup() {
+        now=System.currentTimeMillis()+60000
+        `when`(clock.now()).thenAnswer { now }
         val db=accounts.store.jdbc
         db.update("DELETE FROM search_history");db.update("DELETE FROM content_cache");db.update("DELETE FROM configurations");db.update("DELETE FROM accounts")
         `when`(discovery.revision()).thenReturn("r1")
@@ -92,7 +97,7 @@ class TorBoxPipelineTests {
         assertFalse(shared.contains("https://"));assertFalse(shared.contains("alice-key"));assertFalse(shared.contains("torrentId"))
         val privateRows=accounts.store.jdbc.queryForList("SELECT payload FROM content_cache WHERE private_value=1")
         assertEquals(2,privateRows.size);assertTrue(privateRows.none { it["payload"].toString().contains("alice-key") })
-        val entry=cache.get("beam:user-torrent:torbox:${a.id}:${c["id"]}:movie:tt0133093",StreamEntry::class.java,"streams-v8:movie-v4:r1:${(configs.owned(c["id"].toString(),a.id)["revision"] as Number).toLong()}:1800",true)
+        val entry=resultCache.get(PlaybackRequest(video,configs.playbackConfiguration(c["id"].toString(),a.id)),"r1","movie-v4")
         assertNotNull(entry?.createdAt)
         val payloads=accounts.store.jdbc.queryForList("SELECT trace_id,payload FROM search_history")
         assertTrue(payloads.all { row -> accounts.secrets.decrypt(row["payload"].toString(),"search-history:${row["trace_id"]}").contains("\"providerId\":\"torbox\"") })
@@ -195,6 +200,161 @@ class TorBoxPipelineTests {
         val result=call(path(a,c))
         assertEquals(0,json.readTree(result.contentAsString).path("streams").size())
         assertEquals(0,accounts.store.jdbc.queryForObject("SELECT count(*) FROM content_cache WHERE cache_key LIKE 'beam:torrent:%' OR cache_key LIKE 'beam:user-torrent:%'",Int::class.java))
+    }
+
+    private fun twoCandidates() {
+        val other="b".repeat(40)
+        `when`(discovery.discover(video)).thenReturn(ContentCandidates("CANDIDATES",MediaContent(title),
+            listOf(hash,other).map { ReleaseCandidate("fixture",null,"The.Matrix.1999.1080p.BluRay.x264",1000,it) }))
+        `when`(api.cached(anyString(),anyList())).thenReturn(setOf(hash,other))
+        `when`(api.findExisting(anyString(),anyString())).thenAnswer {
+            val h=it.arguments[1] as String;val id=if(h==hash)42L else 43L
+            TorBoxTorrent(id,h,listOf(TorBoxFile(7,"The.Matrix.1999.1080p.BluRay.x264.mkv",if(id==42L)1000 else 1100)))
+        }
+    }
+    private fun saved(a:Account,c:Map<String,Any?>)=resultCache.get(
+        PlaybackRequest(video,configs.playbackConfiguration(c["id"].toString(),a.id)),"r1","movie-v4")!!
+
+    @Test fun partialSuccessReusesGoodLinkThenRecoversWithoutRenewingItsExpiry() {
+        twoCandidates();val(a,c)=configuration()
+        `when`(api.links(anyString(),eq(43L),anyList())).thenThrow(TorBoxFailure("UNAVAILABLE"))
+        assertEquals(1,json.readTree(call(path(a,c)).contentAsString).path("streams").size())
+        val before=saved(a,c);assertFalse(before.complete);assertEquals(1,before.pending.size)
+        assertEquals(0,accounts.store.jdbc.queryForObject("SELECT count(*) FROM content_cache WHERE cache_key LIKE 'beam:torrent:%'",Int::class.java))
+        assertEquals("HIT",call(path(a,c)).getHeader("X-Beam-User-Cache"))
+        verify(api,times(1)).links(anyString(),eq(42L),anyList())
+        now+=31000
+        `when`(api.inventory(anyString(),eq(43L),anyString())).thenReturn(TorBoxTorrent(43,"b".repeat(40),listOf(TorBoxFile(7,"The.Matrix.1999.1080p.BluRay.x264.mkv",1100))))
+        doReturn(mapOf(7L to "https://cdn.example/recovered")).`when`(api).links(anyString(),eq(43L),anyList())
+        assertEquals(2,json.readTree(call(path(a,c)).contentAsString).path("streams").size())
+        val after=saved(a,c);assertTrue(after.complete)
+        assertEquals(before.files.first().expiresAt,after.files.first { it.media.infoHash==hash }.expiresAt)
+        verify(api,times(1)).links(anyString(),eq(42L),anyList())
+        verify(api,times(2)).links(anyString(),eq(43L),anyList())
+    }
+
+    @Test fun fastTargetCancelsSlowCandidateAndReusesPartialEntry() {
+        twoCandidates();val(a,c)=configuration()
+        configs.save(a.id,ConfigurationInput("fast","torbox",fastResults=true,targetStreams=1),c["id"].toString())
+        val slowEntered=java.util.concurrent.CountDownLatch(1)
+        val slowExited=java.util.concurrent.CountDownLatch(1)
+        doAnswer { call ->
+            if(call.arguments[1]==hash)return@doAnswer TorBoxTorrent(42,hash,listOf(TorBoxFile(7,"The.Matrix.1999.1080p.BluRay.x264.mkv",1000)))
+            slowEntered.countDown()
+            try { Thread.sleep(20000);error("slow candidate should be cancelled") }
+            finally { slowExited.countDown() }
+        }.`when`(api).findExisting(anyString(),anyString())
+        `when`(api.links(anyString(),eq(42L),anyList())).thenAnswer {
+            assertTrue(slowEntered.await(5,java.util.concurrent.TimeUnit.SECONDS));mapOf(7L to "https://cdn.example/fast")
+        }
+        val started=System.nanoTime()
+        assertEquals(1,json.readTree(call(path(a,c)).contentAsString).path("streams").size())
+        assertTrue((System.nanoTime()-started)/1e9<10)
+        assertEquals(0,slowExited.count)
+        assertEquals("TARGET_REACHED",saved(a,c).reason);assertFalse(saved(a,c).complete)
+        now+=31000
+        assertEquals("HIT",call(path(a,c)).getHeader("X-Beam-User-Cache"))
+        verify(api,times(1)).cached(anyString(),anyList())
+        verify(api,never()).links(anyString(),eq(43L),anyList())
+    }
+
+    @Test fun duplicateStreamsDoNotSatisfyTargetAndFewerThanTargetStillReturn() {
+        twoCandidates();val(a,c)=configuration()
+        configs.save(a.id,ConfigurationInput("fast","torbox",fastResults=true,targetStreams=3),c["id"].toString())
+        `when`(api.findExisting(anyString(),anyString())).thenAnswer {
+            TorBoxTorrent(if(it.arguments[1]==hash)42 else 43,it.arguments[1] as String,
+                listOf(TorBoxFile(7,"The.Matrix.1999.1080p.BluRay.x264.mkv",1000)))
+        }
+        assertEquals(1,json.readTree(call(path(a,c)).contentAsString).path("streams").size())
+        assertTrue(saved(a,c).complete)
+        verify(api,times(2)).links(anyString(),anyLong(),anyList())
+    }
+
+    @Test fun adminClearDuringResolutionPreventsRepopulatingClearedResults() {
+        val(a,c)=configuration()
+        `when`(api.links(anyString(),anyLong(),anyList())).thenAnswer {
+            cache.clear("beam:user-torrent:","test-admin","user-torrent")
+            mapOf(7L to "https://cdn.example/good")
+        }
+        assertEquals(1,json.readTree(call(path(a,c)).contentAsString).path("streams").size())
+        assertEquals(0,accounts.store.jdbc.queryForObject("SELECT count(*) FROM content_cache WHERE cache_key LIKE 'beam:user-torrent:%' OR cache_key LIKE 'beam:torrent:%'",Int::class.java))
+    }
+
+    @Test fun recoveryAuthenticationFailureDoesNotReturnOrKeepOldPartialEntry() {
+        twoCandidates();val(a,c)=configuration()
+        `when`(api.links(anyString(),eq(43L),anyList())).thenThrow(TorBoxFailure("UNAVAILABLE"))
+        call(path(a,c));now+=31000
+        `when`(api.cached(anyString(),anyList())).thenThrow(TorBoxFailure("INVALID_CREDENTIALS"))
+        val response=call(path(a,c))
+        assertEquals("INVALID_CREDENTIALS",response.getHeader("X-Beam-Movie-Status"))
+        assertEquals(0,json.readTree(response.contentAsString).path("streams").size())
+        assertNull(resultCache.get(PlaybackRequest(video,configs.playbackConfiguration(c["id"].toString(),a.id)),"r1","movie-v4"))
+    }
+
+    @Test fun fastSettingsAreTorBoxOnlyAndRejectImpossibleTargets() {
+        val(a,c)=configuration()
+        assertThrows(ApiError::class.java) { configs.save(a.id,ConfigurationInput("bad","premiumize","key",fastResults=true)) }
+        assertThrows(ApiError::class.java) { configs.save(a.id,ConfigurationInput("bad","torbox","key",excludedResolutions=listOf("2160p","1080p","720p","480p"),maxStreamsPerResolution=1,fastResults=true,targetStreams=2)) }
+        configs.save(a.id,ConfigurationInput("fast","torbox",fastResults=true,targetStreams=2),c["id"].toString())
+        val updated=configs.playbackConfiguration(c["id"].toString(),a.id)
+        assertTrue(updated.preferences.fastResults);assertEquals(2,updated.preferences.targetStreams)
+    }
+
+    @Test fun repeatedFailureBacksOffAndDoesNotExtendSuccessfulLinks() {
+        twoCandidates();val(a,c)=configuration()
+        `when`(api.links(anyString(),eq(43L),anyList())).thenThrow(TorBoxFailure("UNAVAILABLE"))
+        call(path(a,c));val initial=saved(a,c);assertEquals(now+30000,initial.pending.single().retryAt)
+        now+=31000
+        `when`(api.inventory(anyString(),eq(43L),anyString())).thenReturn(TorBoxTorrent(43,"b".repeat(40),listOf(TorBoxFile(7,"The.Matrix.1999.1080p.BluRay.x264.mkv",1100))))
+        call(path(a,c));val second=saved(a,c)
+        assertEquals(now+60000,second.pending.single().retryAt)
+        assertEquals(initial.files.single().expiresAt,second.files.single().expiresAt)
+        now+=30000;assertEquals("HIT",call(path(a,c)).getHeader("X-Beam-User-Cache"))
+        verify(api,times(2)).links(anyString(),eq(43L),anyList())
+    }
+
+    @Test fun expiredMemberOfCompleteResultIsRefreshedWithoutRenewingOtherMember() {
+        twoCandidates();val(a,c)=configuration();call(path(a,c))
+        val request=PlaybackRequest(video,configs.playbackConfiguration(c["id"].toString(),a.id))
+        val initial=saved(a,c)
+        val short=initial.files.map { if(it.media.infoHash==hash)TorBoxSavedFile(it.content,it.media,it.torrentId,it.fileId,it.url,it.resolvedAt,now+1000,it.packDerived) else it }
+        assertTrue(resultCache.commit(resultCache.generation(),{true}) {
+            resultCache.save(request,"r1","movie-v4",TorBoxSavedResult(initial.content,short,emptyList(),initial.candidates,initial.settledHashes,true,0,0,"COMPLETE",now,now),now)
+        })
+        now+=2000
+        `when`(api.inventory(anyString(),eq(42L),anyString())).thenReturn(TorBoxTorrent(42,hash,listOf(TorBoxFile(7,"The.Matrix.1999.1080p.BluRay.x264.mkv",1000))))
+        call(path(a,c))
+        val next=saved(a,c)
+        assertEquals(initial.files.first { it.media.infoHash!=hash }.expiresAt,next.files.first { it.media.infoHash!=hash }.expiresAt)
+        assertTrue(next.files.first { it.media.infoHash==hash }.expiresAt>now+1000)
+        verify(api,times(2)).links(anyString(),eq(42L),anyList())
+        verify(api,times(1)).links(anyString(),eq(43L),anyList())
+    }
+
+    @Test fun incompleteDiscoveryRetriesWithoutReResolvingKnownSuccess() {
+        val(a,c)=configuration()
+        val candidate=ReleaseCandidate("fixture",null,"The.Matrix.1999.1080p.BluRay.x264",1000,hash)
+        `when`(discovery.discover(video)).thenReturn(ContentCandidates("CANDIDATES",MediaContent(title),listOf(candidate),false))
+        call(path(a,c));assertFalse(saved(a,c).discoveryComplete)
+        now+=31000
+        `when`(discovery.discover(video)).thenReturn(ContentCandidates("CANDIDATES",MediaContent(title),listOf(candidate),true))
+        call(path(a,c));assertTrue(saved(a,c).complete)
+        verify(api,times(1)).links(anyString(),anyLong(),anyList())
+        verify(discovery,times(2)).discover(video)
+    }
+
+    @Test fun providerCacheCheckPrecedesTwentyCandidateInventoryLimit() {
+        val(a,c)=configuration()
+        val hashes=(1..21).map { it.toString(16).padStart(40,'0') }
+        `when`(discovery.discover(video)).thenReturn(ContentCandidates("CANDIDATES",MediaContent(title),hashes.map {
+            ReleaseCandidate("fixture",null,"The.Matrix.1999.1080p.BluRay.x264",1000,it)
+        }))
+        `when`(api.cached(anyString(),anyList())).thenReturn(setOf(hashes.last()))
+        doReturn(TorBoxTorrent(42,hashes.last(),
+            listOf(TorBoxFile(7,"The.Matrix.1999.1080p.BluRay.x264.mkv",1000)))).`when`(api).findExisting(anyString(),anyString())
+        assertEquals(1,json.readTree(call(path(a,c)).contentAsString).path("streams").size())
+        verify(api).cached(anyString(),eq(hashes)?:emptyList())
+        verify(api,times(1)).findExisting(anyString(),anyString())
     }
 
 }

@@ -26,7 +26,7 @@ internal object ProviderDeadline {
 }
 
 internal data class TorBoxOutcome<T>(val value: T? = null, val failure: String? = null)
-internal data class TorBoxBatch<T>(val outcomes: List<TorBoxOutcome<T>>, val fatalFailure: String?)
+internal data class TorBoxBatch<T>(val outcomes: List<TorBoxOutcome<T>>, val fatalFailure: String?,val targetReached:Boolean=false)
 
 /** Structured candidate workers and credential-wide HTTP admission; no private identity is exported. */
 @Component
@@ -65,11 +65,18 @@ class TorBoxOperations(private val telemetry: BeamTelemetry,
         }
     }
 
-    internal fun <T, R> map(items: List<T>, action: (T) -> R): TorBoxBatch<R> {
+    internal fun <T, R> map(items: List<T>, action: (T) -> R): TorBoxBatch<R> = collect(items, { false }, action)
+
+    /** Consume completions serially; intentional target completion cancels and joins all owned workers. */
+    internal fun <T,R> collect(items:List<T>, accept:(TorBoxOutcome<R>)->Boolean, action:(T)->R):TorBoxBatch<R> {
         if (items.isEmpty()) return TorBoxBatch(emptyList(), null)
         val context = Context.current()
         val next = AtomicInteger()
         val fatal = AtomicReference<String?>()
+        val stopped = java.util.concurrent.atomic.AtomicBoolean(false)
+        val stoppedAt = java.util.concurrent.atomic.AtomicLong()
+        val startedCount = AtomicInteger()
+        val collector = Any()
         val results = AtomicReferenceArray<TorBoxOutcome<R>>(items.size)
         try {
             runBlocking {
@@ -77,9 +84,10 @@ class TorBoxOperations(private val telemetry: BeamTelemetry,
                     val scope = this
                     val workers = List(minOf(concurrency, items.size)) {
                         launch(start = CoroutineStart.LAZY) {
-                            while (isActive && fatal.get() == null) {
+                            while (isActive && fatal.get() == null && !stopped.get()) {
                                 val index = next.getAndIncrement()
                                 if (index >= items.size) break
+                                startedCount.incrementAndGet()
                                 val outcome = runInterruptible(Dispatchers.IO) {
                                     context.makeCurrent().use {
                                         ProviderDeadline.remainingNanos()
@@ -87,9 +95,19 @@ class TorBoxOperations(private val telemetry: BeamTelemetry,
                                         catch (error: TorBoxFailure) { TorBoxOutcome<R>(failure = error.status) }
                                     }
                                 }
-                                results.set(index, outcome)
-                                if (outcome.failure in fatalStatuses && fatal.compareAndSet(null, outcome.failure)) {
-                                    scope.coroutineContext.cancelChildren()
+                                synchronized(collector) {
+                                    if(outcome.failure in fatalStatuses && !(stopped.get() && outcome.failure=="TIMEOUT")) {
+                                        fatal.compareAndSet(null,outcome.failure)
+                                        scope.coroutineContext.cancelChildren()
+                                    }
+                                    if(!stopped.get()) {
+                                        results.set(index,outcome)
+                                        if(context.makeCurrent().use { accept(outcome) }) {
+                                            stopped.set(true)
+                                            stoppedAt.set(System.nanoTime())
+                                            scope.coroutineContext.cancelChildren()
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -104,8 +122,13 @@ class TorBoxOperations(private val telemetry: BeamTelemetry,
             throw TorBoxFailure("TIMEOUT")
         }
         val outcomes = (items.indices).mapNotNull { results.get(it) }
-        if (outcomes.size < items.size) Context.current().get(SearchObservation.KEY)?.count("TORBOX_CANCELLED_OPERATIONS", items.size - outcomes.size)
-        return TorBoxBatch(outcomes, fatal.get())
+        val observation=Context.current().get(SearchObservation.KEY)
+        if(stopped.get()) {
+            observation?.count("TORBOX_TARGET_CLEANUP_MS",((System.nanoTime()-stoppedAt.get())/1_000_000).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+            observation?.count("TORBOX_TARGET_UNSTARTED",items.size-startedCount.get())
+            observation?.count("TORBOX_TARGET_INTERRUPTED",startedCount.get()-outcomes.size)
+        } else if (outcomes.size < items.size) observation?.count("TORBOX_CANCELLED_OPERATIONS", items.size - outcomes.size)
+        return TorBoxBatch(outcomes, fatal.get(),stopped.get())
     }
 
     companion object {

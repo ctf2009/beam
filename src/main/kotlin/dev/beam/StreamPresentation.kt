@@ -13,12 +13,12 @@ class StreamPresentation(private val telemetry:BeamTelemetry) {
     fun present(content:MediaContent,preferences:StreamPreferences,files:List<Pair<ValidatedMedia,ProviderFile>>):List<PlayableStream> {
         return format(content,select(content.title.type,preferences,files))
     }
-    fun <T:FileDescriptor> select(type:String,preferences:StreamPreferences,files:List<Pair<ValidatedMedia,T>>):List<Pair<ValidatedMedia,T>> {
+    fun <T:FileDescriptor> select(type:String,preferences:StreamPreferences,files:List<Pair<ValidatedMedia,T>>,observe:Boolean=true):List<Pair<ValidatedMedia,T>> {
         val filtered=files.filter { (file,_) ->
             (preferences.maxFileSizeBytes==null || file.size<=preferences.maxFileSizeBytes) &&
                 file.facts.source !in preferences.excludedSources && file.facts.resolution !in preferences.excludedResolutions
         }
-        telemetry.contentCount(type,MovieCount.PREFERENCE_FILTERED,files.size-filtered.size)
+        if(observe)telemetry.contentCount(type,MovieCount.PREFERENCE_FILTERED,files.size-filtered.size)
         val selected=filtered.sortedWith(compareBy<Pair<ValidatedMedia,T>> {
             listOf("2160p","1080p","720p","480p","UNKNOWN").indexOf(it.first.facts.resolution)
         }.thenBy { it.first.size }.thenBy { it.first.infoHash })
@@ -26,7 +26,7 @@ class StreamPresentation(private val telemetry:BeamTelemetry) {
                 .replace(Regex("[^\\p{L}\\p{N}]+")," ").trim(),file.size,file.facts.resolution,file.facts.codec) }
             .groupBy { it.first.facts.resolution }.values.flatMap { it.take(preferences.maxStreamsPerResolution) }
 
-        telemetry.contentCount(type,MovieCount.DUPLICATE_OR_CAPPED,filtered.size-selected.size)
+        if(observe)telemetry.contentCount(type,MovieCount.DUPLICATE_OR_CAPPED,filtered.size-selected.size)
         return selected
     }
     fun format(content:MediaContent,files:List<Pair<ValidatedMedia,ProviderFile>>):List<PlayableStream> {
