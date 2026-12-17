@@ -21,6 +21,8 @@ These fields are saved alongside the existing configuration fields. The enabled 
 
 TorBox processes bounded candidate chains incrementally: account reconciliation, ready inventory, matching and selected links. Completion of each chain updates the playable result set. Once the target is reached, Beam stops scheduling candidates, cancels and joins remaining owned work, checks the current revision/deadline, caches eligible successes and returns one ordinary Stremio JSON response. There are no detached background jobs or later additions to that response. The credential-wide HTTP limit remains three and the provider request deadline remains unchanged. This does not shorten Prowlarr discovery.
 
+![Requested episode priority in normal mode](diagrams/torbox-requested-first.png)
+
 ## Private cache state
 
 `User Torrent Cache` retains its owner/configuration/episode key, for example:
@@ -50,14 +52,12 @@ Authentication/misconfiguration failures fail closed and invalidate the affected
 
 Recovery writes are atomic, revision checked, and guarded against cache clears. An older partial assembly cannot overwrite a newer complete result. No uncached transfer is initiated: TorBox attachment still requires `add_only_if_cached=true` and never queued mode.
 
-In fast mode, only requested-episode links are resolved; optional pack sibling links do not contribute to the target and are not fetched after it is met. With fast mode off, validated pack siblings continue to receive independent private cache entries. This favours immediate playback over pack pre-seeding when fast mode is enabled.
+In fast mode, only requested-episode links are resolved; optional pack sibling links do not contribute to the target and are not fetched after it is met. With fast mode off, all admitted candidate chains resolve requested-episode links first. Only after that phase settles do optional sibling links use the remaining shared budget (100 minus retained usable links). Validated inventories are reused without another inventory/attachment call. A fast pack cannot spend the budget on siblings while a slower candidate still needs its requested link. Fatal failures prevent the sibling phase. Validated pack siblings continue to receive independent private cache entries; capped sibling work remains pending as LIMIT without error backoff. For example, a pack with 100 siblings and no requested episode must leave capacity for a slower pack containing that episode: one requested link first, then at most 99 siblings. This favours immediate playback over pack pre-seeding when fast mode is enabled.
 
 Search history counters distinguish complete hits, partial hits, recovery, target completion, reused/expired links and unresolved candidates. Repeated target checks do not inflate preference-filter metrics. Private values never become metric labels.
 
 ## Verification
 
-17 December 2026: frontend typecheck/build passed. The full JVM suite completed 171 tests with zero failures/errors and one optional live Cinemeta test skipped; all 20 TorBox pipeline tests passed. The controlled fast-target test cancelled a candidate sleeping for 20 seconds and completed the whole test in approximately 0.4 seconds. This is synthetic evidence, not a live TorBox latency claim.
+17 December 2026: after the requested-episode priority correction, the full JVM suite completed 172 tests with zero failures/errors and one optional live Cinemeta test skipped. The 21 TorBox pipeline tests include the 100-sibling starvation regression, partial cache recovery, expiry, target cancellation, configuration races and preference validation. The regression verifies 1 requested link plus 99 siblings, no duplicate inventory fetch and accurate pending state for the remaining sibling.
 
-The Linux amd64 native executable passed all 10 isolated smoke checks with networking disabled. Coverage includes complete and partial TorBox cache deserialization, Premiumize compatibility, encrypted storage, configuration API, persistence, authentication, CSRF, MFA and live TLS reload. Native binary SHA-256: `04bb03f0fade2e846f2995ed22488b01aa5e96b8adb3b854732219b5a1027f69`.
-
-No live provider calls or production deployment were performed for this implementation.
+The preceding implementation passed frontend typecheck/build and all 10 isolated native smoke checks. Release v0.1.2 is built and validated again by the native release workflow before publication. These are synthetic/isolated checks; a release build is not evidence of live Stremio playback.

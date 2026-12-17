@@ -153,7 +153,50 @@ class TorBoxPipelineTests {
         assertEquals("FOUND",first.getHeader("X-Beam-Series-Status"));assertTrue(first.contentAsString.contains("The Kingsroad"))
         val next=call(path(a,c,"series",ep1.videoId));assertEquals("HIT",next.getHeader("X-Beam-User-Cache"))
         assertTrue(next.contentAsString.contains("Winter Is Coming"))
-        verify(api,times(1)).links(anyString(),anyLong(),anyList())
+        verify(api).links("alice-key",42L,listOf(2L))
+        verify(api).links("alice-key",42L,listOf(1L))
+    }
+    @Test fun requestedEpisodeReservesCapacityBeforeAnEarlierPackCanSeedOneHundredSiblings() {
+        val series=TitleMetadata("tt0944947","series","Game of Thrones",2011,null,"CINEMETA","tt0944947")
+        val episodes=(1..101).map { EpisodeMetadata("tt0944947:1:$it","tt0944947",1,it,"Episode $it",null) }
+        val requested=episodes.first()
+        val req=VideoRequest.parse("series",requested.videoId)!!
+        val other="b".repeat(40)
+        val candidates=listOf(hash,other).map { ReleaseCandidate("test",null,"Game.of.Thrones.S01.1080p.WEB.H264",1000,it) }
+        `when`(discovery.discover(req)).thenReturn(ContentCandidates("CANDIDATES",MediaContent(series,requested,episodes),candidates))
+        `when`(api.cached(anyString(),anyList())).thenReturn(setOf(hash,other))
+        val firstInventoryReady=java.util.concurrent.CountDownLatch(1)
+        val requestedLinkReady=java.util.concurrent.atomic.AtomicBoolean(false)
+        `when`(api.attachCached(anyString(),anyString())).thenAnswer { if(it.arguments[1]==hash)42L else 43L }
+        `when`(api.inventory(anyString(),anyLong(),anyString())).thenAnswer { call ->
+            if(call.arguments[1]==42L) {
+                firstInventoryReady.countDown()
+                TorBoxTorrent(42,hash,(2..101).map { TorBoxFile(it.toLong(),"Game.of.Thrones.S01E${it.toString().padStart(2,'0')}.1080p.WEB.H264.mkv",1000) })
+            } else {
+                assertTrue(firstInventoryReady.await(3,java.util.concurrent.TimeUnit.SECONDS))
+                TorBoxTorrent(43,other,listOf(TorBoxFile(1,"Game.of.Thrones.S01E01.1080p.WEB.H264.mkv",1000)))
+            }
+        }
+        val selected=java.util.concurrent.atomic.AtomicInteger()
+        `when`(api.links(anyString(),anyLong(),anyList())).thenAnswer { call ->
+            val ids=call.arguments[2] as List<*>
+            if(call.arguments[1]==43L)requestedLinkReady.set(true)
+            else assertTrue(requestedLinkReady.get(),"Sibling link work must wait for requested link resolution")
+            selected.addAndGet(ids.size)
+            ids.associate { (it as Long) to "https://cdn.example/${call.arguments[1]}/$it" }
+        }
+        val(a,c)=configuration()
+        val response=call(path(a,c,"series",requested.videoId))
+        assertEquals("FOUND",response.getHeader("X-Beam-Series-Status"))
+        assertEquals(1,json.readTree(response.contentAsString).path("streams").size())
+        assertEquals(100,selected.get())
+        verify(api).links("alice-key",43L,listOf(1L))
+        verify(api,times(2)).inventory(anyString(),anyLong(),anyString())
+        val saved=resultCache.get(PlaybackRequest(req,configs.playbackConfiguration(c["id"].toString(),a.id)),"r1",context.getBean(ContentMatchers::class.java).forRequest(req)!!.cacheVersion)!!
+        assertFalse(saved.complete)
+        assertEquals("LIMIT",saved.pending.single().reason)
+        assertEquals(99,saved.pending.single().completedFileIds.size)
+        assertEquals(0,saved.pending.single().attempts)
     }
     @Test fun matchingAccountEntrySkipsAttachmentAndDuplicateInventoryCall() {
         val(a,c)=configuration()

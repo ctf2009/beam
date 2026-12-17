@@ -48,7 +48,7 @@ class TorBoxStreamProvider(private val api:TorBoxApi,private val discovery:Candi
         }
     }
     private data class CandidateProgress(val candidate:ReleaseCandidate,val files:List<TorBoxSavedFile>,val failure:String?=null,
-        val matches:List<MatchedFile> = emptyList())
+        val matches:List<MatchedFile> = emptyList(),val torrentId:Long?=null)
     private val fatalStatuses=setOf("INVALID_CREDENTIALS","MISCONFIGURED","RATE_LIMITED","TIMEOUT","CONFIGURATION_CHANGED")
     private fun observe(name:String,value:Int=1) {
         io.opentelemetry.context.Context.current().get(SearchObservation.KEY)?.count("TORBOX_"+name,value)
@@ -120,24 +120,36 @@ class TorBoxStreamProvider(private val api:TorBoxApi,private val discovery:Candi
                 pending.remove(item.candidate.infoHash);settled.add(item.candidate.infoHash!!)
                 files.removeAll { it.media.infoHash==item.candidate.infoHash }
             }
+            val siblingWork=mutableListOf<CandidateProgress>()
+            fun accept(progress:CandidateProgress) {
+                val hash=progress.candidate.infoHash!!
+                generic.addAll(progress.matches)
+                if(progress.failure==null || progress.matches.isNotEmpty())files.removeAll { saved ->
+                    saved.media.infoHash==hash && progress.matches.none {
+                        (it.file as TorBoxFile).id==saved.fileId && it.file.path==saved.media.path && it.file.size==saved.media.size
+                    }
+                }
+                files.addAll(progress.files.filter { fresh -> files.none { it.identity()==fresh.identity() } })
+                if(progress.failure==null) { pending.remove(hash);settled.add(hash) }
+                else {
+                    settled.remove(hash)
+                    val previous=pending[hash]?:work.first { it.candidate.infoHash==hash }
+                    val skipped=progress.failure=="LIMIT"
+                    pending[hash]=previous.copy(attempts=previous.attempts+if(skipped)0 else 1,
+                        retryAt=if(skipped)0 else clock.now()+delay(previous.attempts),reason=progress.failure,
+                        completedFileIds=(previous.completedFileIds+progress.files.map { it.fileId }).distinct())
+                    if(!skipped) { failure=StreamStatus.fromUpstream(progress.failure);observe("CANDIDATE_FAILED") }
+                }
+            }
             val batch=operations.collect(work.filter { it.candidate.infoHash in available }.take(20), { outcome ->
                 outcome.value?.let { progress ->
-                    val hash=progress.candidate.infoHash!!
-                    generic.addAll(progress.matches)
-                    if(progress.failure==null || progress.matches.isNotEmpty())files.removeAll { saved ->
-                        saved.media.infoHash==hash && progress.matches.none {
-                            (it.file as TorBoxFile).id==saved.fileId && it.file.path==saved.media.path && it.file.size==saved.media.size
+                    accept(progress)
+                    if(progress.failure==null && progress.torrentId!=null) {
+                        siblingWork.add(progress)
+                        if(!request.configuration.preferences.fastResults && progress.matches.any { videoId(it.content)!=request.video.videoId }) {
+                            settled.remove(progress.candidate.infoHash)
+                            pending[progress.candidate.infoHash!!]=work.first { it.candidate.infoHash==progress.candidate.infoHash }
                         }
-                    }
-                    files.addAll(progress.files.filter { fresh -> files.none { it.identity()==fresh.identity() } })
-                    if(progress.failure==null) { pending.remove(hash);settled.add(hash) }
-                    else {
-                        val previous=pending.getValue(hash)
-                        val skipped=progress.failure=="LIMIT"
-                        pending[hash]=previous.copy(attempts=previous.attempts+if(skipped)0 else 1,
-                            retryAt=if(skipped)0 else clock.now()+delay(previous.attempts),reason=progress.failure,
-                            completedFileIds=(previous.completedFileIds+progress.files.map { it.fileId }).distinct())
-                        if(!skipped) { failure=StreamStatus.fromUpstream(progress.failure);observe("CANDIDATE_FAILED") }
                     }
                 }
                 targetMet(request,files).also { met -> if(met)observe("TIME_TO_TARGET_MS",((System.nanoTime()-startedNanos)/1_000_000).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
@@ -150,6 +162,22 @@ class TorBoxStreamProvider(private val api:TorBoxApi,private val discovery:Candi
             }
             stopped=batch.targetReached
             batch.fatalFailure?.let { throw TorBoxFailure(it) }
+            // No sibling can reserve capacity until every admitted requested-episode chain settles.
+            if(!request.configuration.preferences.fastResults) {
+                val retained=files.toList()
+                val siblings=operations.collect(siblingWork, { outcome ->
+                    outcome.value?.let(::accept)
+                    false
+                }) { progress ->
+                    val item=work.first { it.candidate.infoHash==progress.candidate.infoHash }
+                    try { resolveLinks(request,secret,revision,item,progress.torrentId!!,progress.matches,retained,linkSlots,false) }
+                    catch(error:TorBoxFailure) {
+                        if(error.status in fatalStatuses)throw error
+                        progress.copy(files=emptyList(),failure=error.status)
+                    }
+                }
+                siblings.fatalFailure?.let { throw TorBoxFailure(it) }
+            }
         } catch(error:TorBoxFailure) {
             if(error.status in setOf("INVALID_CREDENTIALS","MISCONFIGURED")) {
                 checkCurrent(request,revision);results.invalidate(request);throw error
@@ -207,8 +235,14 @@ class TorBoxStreamProvider(private val api:TorBoxApi,private val discovery:Candi
         checkCurrent(request,revision)
         val torrent=inventory(request,secret,candidate.infoHash!!,revision)
         val matches=matcher.matchFiles(content,candidate,torrent.files).also(telemetry::matchingReport).matchedFiles
-        val selected=matches.groupBy { videoId(it.content) }.entries.sortedBy { if(it.key==request.video.videoId)0 else 1 }.flatMap { (episode,rows) ->
-            if(request.configuration.preferences.fastResults && episode!=request.video.videoId)emptyList() else {
+        return resolveLinks(request,secret,revision,pending,torrent.id,matches,retained,slots,true)
+    }
+    private fun resolveLinks(request:PlaybackRequest,secret:String,revision:String,pending:TorBoxPending,
+        torrentId:Long,matches:List<MatchedFile>,retained:List<TorBoxSavedFile>,
+        slots:java.util.concurrent.atomic.AtomicInteger,requestedOnly:Boolean):CandidateProgress {
+        val candidate=pending.candidate
+        val selected=matches.groupBy { videoId(it.content) }.flatMap { (episode,rows) ->
+            if((episode==request.video.videoId)!=requestedOnly)emptyList() else {
                 val eligible=presentation.select(request.video.key.type,request.configuration.preferences,rows.map { it.media to it.file })
                 rows.filter { row -> eligible.any { it.first===row.media && it.second===row.file } }
             }
@@ -220,17 +254,17 @@ class TorBoxStreamProvider(private val api:TorBoxApi,private val discovery:Candi
                 retained.none { it.media.infoHash==candidate.infoHash && it.fileId==fileId && it.expiresAt>clock.now() }
         }
         val chosen=missing.filter { slots.getAndUpdate { available -> maxOf(0,available-1) }>0 }
-        if(chosen.isEmpty())return CandidateProgress(candidate,emptyList(),if(missing.isEmpty())null else "LIMIT",matches)
+        if(chosen.isEmpty())return CandidateProgress(candidate,emptyList(),if(missing.isEmpty())null else "LIMIT",matches,torrentId)
         checkCurrent(request,revision)
         val ids=chosen.map { (it.file as TorBoxFile).id }.distinct()
-        val links=measured(TraceStage.TORBOX_LINKS) { api.links(secret,torrent.id,ids) }
+        val links=measured(TraceStage.TORBOX_LINKS) { api.links(secret,torrentId,ids) }
         val now=clock.now()
         val resolved=chosen.mapNotNull { match ->
             val fileId=(match.file as TorBoxFile).id
-            links[fileId]?.let { TorBoxSavedFile(match.content,match.media,torrent.id,fileId,it,now,
+            links[fileId]?.let { TorBoxSavedFile(match.content,match.media,torrentId,fileId,it,now,
                 now+policy.linkCacheTtlSeconds*1000,match.packDerived) }
         }
-        return CandidateProgress(candidate,resolved,if(ids.any { it !in links })"UNAVAILABLE" else if(chosen.size<missing.size)"LIMIT" else null,matches)
+        return CandidateProgress(candidate,resolved,if(ids.any { it !in links })"UNAVAILABLE" else if(chosen.size<missing.size)"LIMIT" else null,matches,torrentId)
     }
     private fun inventory(request:PlaybackRequest,secret:String,hash:String,revision:String):TorBoxTorrent {
         val accountIdentity=java.security.MessageDigest.getInstance("SHA-256")

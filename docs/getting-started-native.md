@@ -4,14 +4,14 @@ Run the executable directly on Linux amd64, without a JVM or Docker at runtime. 
 
 ## 1. Obtain the executable
 
-Download the native archive and setup bundle from [GitHub Releases](https://github.com/ctf2009/beam/releases). For v0.1.1, using the GitHub CLI on Linux:
+Download the native archive and setup bundle from [GitHub Releases](https://github.com/ctf2009/beam/releases). For v0.1.2, using the GitHub CLI on Linux:
 
 ```sh
-gh release download v0.1.1 --repo ctf2009/beam --dir beam-release
+gh release download v0.1.2 --repo ctf2009/beam --dir beam-release
 cd beam-release
 sha256sum --check SHA256SUMS
-tar -xzf beam-0.1.1-linux-amd64.tar.gz
-tar -xzf beam-0.1.1-setup.tar.gz
+tar -xzf beam-0.1.2-linux-amd64.tar.gz
+tar -xzf beam-0.1.2-setup.tar.gz
 ```
 
 Downloading all assets lets the complete checksum file verify without missing-file warnings. The extracted `beam` is the executable; the setup bundle supplies the ACME hook and guides. No build tools are required on this machine. If building from source instead, use the [native build instructions](native-build.md) and copy the exported executable to the server.
