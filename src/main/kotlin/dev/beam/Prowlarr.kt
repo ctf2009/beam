@@ -82,12 +82,11 @@ class ProwlarrSearchSource(private val config: ProwlarrConfiguration, private va
         val results=mutableListOf<DiscoveryResult>()
         for(variant in variants) {
             results.add(observedSearch(variant,indexerId=indexerId) { partial ->
-                onProgress(partial.copy(candidates=(results.flatMap { it.candidates }+partial.candidates)
-                    .distinctBy { it.infoHash to it.rawTitle }.take(100),
+                onProgress(partial.copy(candidates=interleave(results+partial).take(100),
                     attempts=results.flatMap { it.attempts }+partial.attempts))
             })
             if(results.any { it.candidates.isNotEmpty() })onProgress(DiscoveryResult("CANDIDATES",
-                results.flatMap { it.candidates }.distinctBy { it.infoHash to it.rawTitle }.take(100),
+                interleave(results).take(100),
                 complete=false,attempts=results.flatMap { it.attempts }))
         }
         // Exactly one recovery request, only when every normal variant returned an empty array.
@@ -97,14 +96,16 @@ class ProwlarrSearchSource(private val config: ProwlarrConfiguration, private va
         }
         if(results.size==1)return results.single()
         // Interleave before the combined cap so a full first response cannot exclude the variant.
-        val merged=(0 until 100).flatMap { index -> results.mapNotNull { it.candidates.getOrNull(index) } }
-            .distinctBy { listOf(it.infoHash,it.rawTitle) }
+        val merged=interleave(results)
         val successful=results.firstOrNull { it.status=="CANDIDATES" }
         return (successful?:results.first()).copy(
             candidates=merged.take(100),truncated=merged.size>100 || results.any { it.truncated },
             complete=results.all { it.complete && (it.status=="CANDIDATES" || it.status=="EMPTY_UNCONFIRMED") },
             attempts=results.flatMap { it.attempts })
     }
+    private fun interleave(results:List<DiscoveryResult>)=(0 until 100)
+        .flatMap { index -> results.mapNotNull { it.candidates.getOrNull(index) } }
+        .distinctBy { it.infoHash to it.rawTitle }
     private fun observedSearch(query:DiscoveryQuery,categoryFree:Boolean=false,indexerId:Int?=null,
         onProgress:(DiscoveryResult)->Unit={}):DiscoveryResult {
         val started=System.nanoTime()

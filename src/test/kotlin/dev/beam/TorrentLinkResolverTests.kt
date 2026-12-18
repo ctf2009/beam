@@ -100,4 +100,24 @@ class TorrentLinkResolverTests {
         assertFalse(result.complete)
         assertNull(result.candidates.single().infoHash)
     }
+    @Test fun cancelledSecondSpellingRetainsItsInlineHashDespiteFullFirstSpelling() {
+        val config=mock(ProwlarrConfiguration::class.java);val cache=mock(ContentCache::class.java)
+        `when`(config.connection()).thenReturn(ProwlarrConnection(ProwlarrSettings(base,true,true,SearchMode.GENERIC),"key"))
+        val resolver=TorrentLinkResolver(TorrentLinkHttp { _,_ -> throw InterruptedException() },cache,config)
+        val source=ProwlarrSearchSource(config,ProwlarrHttp { uri,_ ->
+            val body=if(uri.rawQuery.contains("%27"))
+                (0 until 100).joinToString(",","[","]") { """{"title":"Original $it","infoHash":"${it.toString(16).padStart(40,'0')}"}""" }
+            else """[{"title":"Variant inline","infoHash":"${"f".repeat(40)}"},
+                {"title":"Variant pending","indexerId":7,"downloadUrl":"$base/7/download?link=x"}]"""
+            MetadataHttpResponse(200,body.toByteArray())
+        },resolver)
+        var last:DiscoveryResult?=null
+        try {
+            assertThrows(InterruptedException::class.java) {
+                source.search(DiscoveryQuery("movie","tt0120623","A Bug's Life",1998),7) { last=it }
+            }
+            assertEquals(100,last!!.candidates.size)
+            assertTrue(last!!.candidates.any { it.rawTitle=="Variant inline" })
+        } finally { Thread.interrupted() }
+    }
 }
