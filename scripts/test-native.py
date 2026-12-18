@@ -245,6 +245,46 @@ try:
     assert series_entry["counts"]["ANIME_VERIFIED_EPISODES"] == 1
     assert any(stage["stage"] == "beam.anime.mapping" and stage["outcome"] == "VERIFIED" for stage in series_entry["stages"])
     check("anime mapping cache deserialization, real telemetry and series discovery")
+    # Resolve an indexer download redirect with the real native HTTP client and SQLite cache.
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+    class TorrentFixture(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+        def do_GET(self):
+            assert self.headers.get("X-Api-Key") == "fixture-key"
+            if self.path.startswith("/7/download"):
+                self.send_response(302)
+                self.send_header("Location", "magnet:?xt=urn:btih:" + "b" * 40)
+                self.end_headers()
+                return
+            payload = ([{"id": 7, "name": "Fixture", "enable": True, "protocol": "torrent"}]
+                       if self.path == "/api/v1/indexer" else
+                       [{"title": "Unrelated Documentary S01E01", "indexerId": 7,
+                         "downloadUrl": fixture_url + "/7/download?apikey=fixture-key&link=fixture"}])
+            body = json.dumps(payload).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+    fixture = ThreadingHTTPServer(("127.0.0.1", 0), TorrentFixture)
+    fixture_url = f"http://127.0.0.1:{fixture.server_port}"
+    threading.Thread(target=fixture.serve_forever, daemon=True).start()
+    iv = os.urandom(12)
+    secret = "v1:" + base64.b64encode(iv + AESGCM(master).encrypt(iv, b"fixture-key", b"prowlarr:1")).decode()
+    try:
+        db.execute("INSERT INTO prowlarr_connection(id,base_url,secret,enabled,mode,revision) VALUES(1,?,?,1,'GENERIC',1)", (fixture_url, secret))
+        db.commit()
+        user.call(series_path)
+        identities = db.execute("SELECT cache_key,payload FROM content_cache WHERE cache_key LIKE 'beam:indexer:prowlarr:identity:%'").fetchall()
+        assert identities and all(json.loads(row[1]) == "b" * 40 for row in identities)
+        assert "fixture-key" not in str(identities) and "/download" not in str(identities)
+        check("native torrent-link redirect resolution and credential-free identity cache")
+    finally:
+        fixture.shutdown()
+        fixture.server_close()
+        db.execute("DELETE FROM prowlarr_connection")
+        db.commit()
     before = fingerprint()
     install_certificate(2)
     for _ in range(60):
