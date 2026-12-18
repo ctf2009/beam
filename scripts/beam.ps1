@@ -52,7 +52,7 @@ if ($Action -eq 'setup') {
  Write-Output ('Trusted Beam localhost certificate for current user: '+$cert.Thumbprint)
  exit
 }
-$jar=Join-Path $projectRoot 'build\libs\beam-0.1.4.jar'
+$jar=Join-Path $projectRoot 'build\libs\beam-0.1.5.jar'
 if (-not (Test-Path $jar)) { throw 'Build first: ./scripts/beam.ps1 build' }
 switch ($Action) {
  'bootstrap' { & $java '-Ddebug=false' '-Dtrace=false' '-Dlogging.level.org.springframework=INFO' -jar $jar admin bootstrap }
