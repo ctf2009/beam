@@ -1,6 +1,6 @@
 ﻿# Discovery recovery and anime episode identity
 
-Version 0.1.3 release reference, 18 December 2026. Nyaa must be configured separately in Prowlarr. Upgrading Beam does not add indexers automatically.
+Version 0.1.4 release reference, 18 December 2026. Nyaa must be configured separately in Prowlarr. Upgrading Beam does not add indexers automatically.
 
 ## Why these changes exist
 
@@ -161,7 +161,7 @@ JVM regression tests and frontend build are run for this branch. Tests use synth
 
 ## Independent indexers: evidence and implemented flow
 
-**Implemented in v0.1.3:** separate indexer requests and preservation of completed results. This is a distinct fix alongside category recovery and anime mapping.
+**Implemented in v0.1.4:** separate indexer requests and preservation of completed results. This is a distinct fix alongside category recovery and anime mapping.
 
 ![Independent indexer sequence](diagrams/independent-indexer-sequence.png)
 
@@ -201,3 +201,5 @@ Per-indexer key example (URL encoding shown): `beam:indexer:prowlarr:individual:
 Tests cover fast candidates plus a stalled indexer, all failures, all empty, rejected partial candidates in both providers, queued cancellation, per-indexer category recovery, title-variant partial results, and cache reuse without suppressing retries for a failed indexer. Native and real playback verification remain separate acceptance steps.
 
 Limitation: Beam waits until all selected work finishes or the group deadline expires before provider resolution. It does not yet stream candidates into provider checks as they arrive. Under sustained load, queued searches may time out before executing; increasing concurrency can overload Prowlarr/FlareSolverr.
+
+Version 0.1.4 corrects a v0.1.3 telemetry allow-list defect that prevented regular series discovery when anime mapping was enabled. Regression checks now exercise the real resolver and metrics on the JVM, plus cached mapping enrichment in the native executable. v0.1.3 should not be installed.

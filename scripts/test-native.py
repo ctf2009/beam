@@ -223,6 +223,28 @@ try:
     history, _ = admin.call("/api/admin/search-history")
     assert len(history["entries"]) == 3 and all(entry["cacheHit"] for entry in history["entries"]), "No cache-hit search history"
     check("search history serialization and readback")
+    # Exercise real anime enrichment and telemetry without external network access.
+    now = int(time.time() * 1000)
+    db.execute("""INSERT INTO metadata_titles
+        (imdb_id,media_type,title,start_year,source,source_id,fetched_at,expires_at,last_accessed_at,payload_bytes,episode_count)
+        VALUES('tt0000002','series','Native Anime',2026,'CINEMETA','tt0000002',?,?,?,500,1)""", (now, now + 600000, now))
+    db.execute("""INSERT INTO metadata_episodes
+        (video_id,series_imdb_id,season,episode,title,released_at,tvdb_id)
+        VALUES('tt0000002:1:1','tt0000002',1,1,'Synthetic episode','2026-01-01T00:00:00Z',42)""")
+    snapshot = {"imdbId": "tt0000002", "source": "https://example.invalid/mapping", "fetchedAt": now,
+                "episodes": [{"tvdbId": 42, "absoluteNumber": 7, "airDate": "2026-01-01"}],
+                "aliases": ["Native Anime"], "status": "FOUND"}
+    db.execute("INSERT INTO content_cache VALUES(?,?,?,?,?)", (
+        "beam:anime-mapping:anizip:tt0000002", json.dumps(snapshot), now + 600000, 0, "anizip-v1"))
+    db.commit()
+    series_path = paths[0].replace("stream/movie/tt0000001.json", "stream/series/tt0000002:1:1.json")
+    _, headers = user.call(series_path)
+    assert headers["X-Beam-Series-Status"] == "NOT_CONFIGURED", "Series did not reach discovery after enrichment"
+    history, _ = admin.call("/api/admin/search-history")
+    series_entry = next(entry for entry in history["entries"] if entry["videoId"] == "tt0000002:1:1")
+    assert series_entry["counts"]["ANIME_VERIFIED_EPISODES"] == 1
+    assert any(stage["stage"] == "beam.anime.mapping" and stage["outcome"] == "VERIFIED" for stage in series_entry["stages"])
+    check("anime mapping cache deserialization, real telemetry and series discovery")
     before = fingerprint()
     install_certificate(2)
     for _ in range(60):

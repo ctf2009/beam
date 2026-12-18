@@ -226,7 +226,7 @@ class TorBoxStreamProvider(private val api:TorBoxApi,private val discovery:Candi
             }
         }
         if(!saved)observe("CACHE_WRITE_SUPPRESSED")
-        return StreamResult(if(streams.isNotEmpty())StreamStatus.FOUND else failure?:(if(discoveryComplete)StreamStatus.NOT_FOUND else StreamStatus.UNAVAILABLE),streams,
+        return StreamResult(if(streams.isNotEmpty())StreamStatus.FOUND else if(!discoveryComplete)StreamStatus.UNAVAILABLE else failure?:StreamStatus.NOT_FOUND,streams,
             packDerived=live.any { videoId(it.content)==request.video.videoId && it.packDerived })
     }
 
