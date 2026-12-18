@@ -1,6 +1,6 @@
 # Current limitations
 
-Updated for v0.1.2, 17 December 2026. The operator has confirmed real playback on the native home deployment. This does not establish compatibility with every title or platform.
+Updated for v0.1.3, 18 December 2026. The operator has confirmed real playback on the native home deployment. This does not establish compatibility with every title or platform.
 
 | Area | Current limitation | Next investigation |
 | --- | --- | --- |
