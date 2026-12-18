@@ -32,7 +32,7 @@ Request (no body; authentication remains an `X-Api-Key` header). The illustrativ
 GET /api/v1/search?query=The%20Hunger%20Games%3A%20Sunrise%20on%20the%20Reaping%202026&type=search&categories=2000&indexerIds=2&limit=100
 ```
 
-Observed response: `[]`.
+Example empty response: `[]`.
 
 Recovery request:
 
@@ -46,7 +46,7 @@ Response excerpt (only relevant fields; not a complete Prowlarr payload):
 [{"title":"The.Hunger.Games.Sunrise.on.the.Reaping.2026.CAM.1080p.FR.EN-CinemaCity","indexerId":2,"categories":[{"id":5000,"name":"TV"}]}]
 ```
 
-Knaben returned six video candidates labelled TV and one soundtrack without the category filter; zero with Movies. CAM/DCPRip labels do not establish eligibility or cache availability. Source exclusions remain configuration-dependent. DCPRip is not yet a recognised source label.
+An indexer can classify movie releases as TV or mix them with soundtracks. Removing the category can recover candidates, but their names do not establish eligibility or cache availability. Source exclusions remain configuration-dependent. DCPRip is not yet a recognised source label.
 
 Cache lookup example: `beam:indexer:prowlarr:movie:the%20hunger%20games%3A%20sunrise%20on%20the%20reaping%202026:2000:100`.
 
@@ -82,7 +82,7 @@ Accept: application/json
 User-Agent: beam/0.1 (anime metadata lookup)
 ```
 
-Observed response excerpt:
+Representative response excerpt:
 
 ```json
 {
@@ -139,6 +139,8 @@ The same verified mapping drives search and file selection. A result containing 
 | `Other Show 787 1080p.mkv` | Reject: series identity does not match |
 | `787.mkv` | Reject: bare number does not establish series identity |
 
+Known dimension labels are normalized for both release and file facts: `1280x720` ? `720p`, `1920x1080` ? `1080p`, `3840x2160` ? `2160p`, and `640x480`/`848x480`/`854x480` ? `480p`. These facts drive resolution exclusions and conflict rejection; conflicting `1080p` and `1280x720` labels are rejected. Other dimensions remain unknown.
+
 A leading bracketed release group is allowed. The number must directly follow the complete Cinemeta title or a corroborated source alias. Standard season/episode markers are handled by existing validation, not reinterpreted as absolute numbers. Conflicting upstream IMDb IDs, sample/extra paths, unsafe paths and inconsistent technical facts are rejected.
 
 A bounded absolute-range pack such as `One Piece 787-788 1080p` is supported only when **every number in that range** has a verified mapping within the requested season. Each named file must contain one explicit episode number. Combined files are rejected; duplicate main files for an episode are ambiguous. Only individually verified sibling files can populate their own **Torrent Cache** and **User Torrent Cache** entries. Multi-season or incompletely mapped ranges remain unsupported.
@@ -151,15 +153,9 @@ Admin Search History now includes discovery attempts: query, category (or All), 
 
 History remains encrypted, administrator-only and bounded by existing retention. No credentials, private URLs, raw exception messages or provider file paths are added. Query text is derived from public metadata.
 
-## Indexer setup and observations
-
-Nyaa.si passed Prowlarr's test and is enabled: standard application profile, English-translated anime category, no FlareSolverr tag, 15-second query timeout. This query returned two episode-787 candidates and two checksum false positives in 0.52 seconds. Provider cached availability has not been established.
-
-EZTV returned 198 Doctor Who results in 2.1 seconds on the tested instance. AnimeTosho and 1337x failed DNS resolution and were not added. TPB remains disabled. Prowlarr settings vary per deployment; these are observations, not global availability claims.
-
 ## Verification and remaining limits
 
-Live read-only source checks corroborated 1,169 One Piece episodes and 37 Death Note episodes by stable ID and date. A Naruto lookup failed, demonstrating incomplete source coverage. No title-specific implementation follows from these fixtures.
+Source coverage is not universal. Missing or inconsistent mapping data leaves ordinary season/episode discovery intact.
 
 JVM regression tests and frontend build are run for this branch. Tests use synthetic provider responses and disposable databases; live source checks are not end-to-end playback proof. Native runtime and real playback acceptance remain required before claiming deployment readiness.
 
@@ -169,13 +165,7 @@ JVM regression tests and frontend build are run for this branch. Tests use synth
 
 ![Independent indexer sequence](diagrams/independent-indexer-sequence.png)
 
-A second deployment running v0.1.1 supplied 16 retained searches on 18 December 2026: five FOUND, five TIMEOUT, four NOT_FOUND and two EMPTY_UNCONFIRMED. These are reported diagnostics, not a direct inspection of that server. A playback-cache miss does not imply every other cache missed.
-
-- Four timeout requests show their own Prowlarr calls reaching roughly 30 seconds. The fifth joined an existing request and waited roughly 15.8 seconds; it did not receive a fresh 30-second budget.
-- The report correlates these failures with FlareSolverr failures for EZTV/Uindex. Healthy Knaben results cannot be recovered by Beam from an aggregate response that has not arrived. The history alone does not establish whether Knaben had eligible candidates for every timed-out query.
-- One request combined five cached candidates with a failed fresh query, rejected all five, and reported NOT_FOUND. That is incomplete discovery, not proof that no matching release exists.
-- Successful requests show Premiumize responding normally. Several failed searches never reached Premiumize, so those requests establish nothing about its availability for the requested title.
-- The anime failures had five candidates rejected before provider checks. Mapping and bounded pack matching address supported identities; they do not make every unusual or multi-season pack acceptable.
+An aggregate search can time out while one indexer waits on a challenge service, even when another indexer is healthy. That does not establish whether the healthy indexer had eligible candidates. Similarly, rejected cached candidates plus a failed fresh query must not imply definitive absence. Successful provider requests establish connectivity for those requests; searches that never reach a provider cannot establish provider availability.
 
 ### Why separate requests help
 

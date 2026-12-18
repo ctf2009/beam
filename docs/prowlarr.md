@@ -1,12 +1,12 @@
 # Prowlarr connection and indexer setup
 
-Reference settings observed on 13 December 2026, with Nyaa added on 18 December. Request behaviour describes Beam v0.1.3. Reading settings does not prove every indexer is reachable today or that any title is cached by a provider.
+Request behaviour describes Beam v0.1.3. Example indexer settings below must be tested on your installation; they do not guarantee reachability or cached content.
 
 Beam uses one administrator-managed Prowlarr connection shared by all users. Supply its reachable base URL and generated API key. Existing Prowlarr installations are supported. The key is encrypted in Beam and is separate from the user's Beam addon key and Premiumize/TorBox credentials.
 
-## Reference indexers
+## Example indexer configuration
 
-These settings reproduce the reference configuration, not a ranking or a coverage guarantee. IDs belong to each Prowlarr database; select definitions by name and use your own assigned IDs.
+These are illustrative setup choices, not a ranking or a coverage guarantee. IDs belong to each Prowlarr database; select definitions by name and use your own assigned IDs.
 
 | Indexer | Enabled | Saved base URL | Query timeout | FlareSolverr tag |
 | --- | --- | --- | --- | --- |
@@ -17,9 +17,9 @@ These settings reproduce the reference configuration, not a ranking or a coverag
 | Nyaa.si | Yes | https://nyaa.si/ | 15 seconds | None |
 | The Pirate Bay | No | https://thepiratebay.org/ | Not overridden | None |
 
-1337x is not configured. Earlier statements that EZTV was unavailable or only Knaben and Internet Archive were enabled describe November, not the current setup. Definitions and domains can change: verify each connection on your installation instead of substituting an unverified mirror.
+Definitions and domains can change: verify each connection on your installation instead of substituting an unverified mirror.
 
-The FlareSolverr proxy points to `http://flaresolverr:8191/`, uses tag `beam-flaresolverr` and has a 45-second request timeout. Only Uindex and EZTV share the tag. See [FlareSolverr](flaresolverr.md).
+In this example, the FlareSolverr proxy points to `http://flaresolverr:8191/`, uses tag `beam-flaresolverr` and has a 45-second request timeout. Only Uindex and EZTV share the tag. See [FlareSolverr](flaresolverr.md).
 
 ## Network and setup
 

@@ -24,6 +24,21 @@ class AnimeMappingTests {
         assertTrue(AnimeMappingResolver.verify(content,source.copy(episodes=source.episodes+source.episodes)).isEmpty())
         assertTrue(AnimeMappingResolver.verify(content,source.copy(episodes=source.episodes+AnimeEpisodeFact(99,787,"2017-05-07"))).isEmpty())
     }
+    @Test fun dimensionsEnforceResolutionExclusionsAndRejectConflictingLabels() {
+        val name="[Group] One Piece 787 [1280x720].mkv"
+        val matches=validator.select(mapped,candidate(name),listOf(ProviderFile(name,1234,"https://example.invalid/video")))
+        assertEquals("720p",matches.single().media.facts.resolution)
+        val presentation=StreamPresentation(org.mockito.Mockito.mock(BeamTelemetry::class.java))
+        assertTrue(presentation.select("series",StreamPreferences(null,emptySet(),setOf("720p"),10),
+            matches.map { it.media to it.file },observe=false).isEmpty())
+        assertTrue(validator.select(mapped,candidate("One Piece 787 1080p"),
+            listOf(ProviderFile(name,1234,"https://example.invalid/video"))).isEmpty())
+        val technical=BasicMovieValidator()
+        assertNull(technical.technicalFacts("1080p 1280x720"))
+        assertEquals("1080p",technical.technicalFacts("[1920x1080]")!!.resolution)
+        assertEquals("2160p",technical.technicalFacts("[3840x2160]")!!.resolution)
+        assertEquals("480p",technical.technicalFacts("[848x480]")!!.resolution)
+    }
     @Test fun parserAcceptsObservedAnimeNamesAndRejectsChecksumMatches() {
         for(name in listOf("[Hatsuyuki]_One_Piece_787_[8bit][1280x720] [F217C6C5].mp4",
             "[Hatsuyuki]_One_Piece_787_[10bit][1280x720][86D04787].mkv", "[Group] One Piece - 787 [1080p].mkv")) {
