@@ -189,12 +189,12 @@ try:
         scope = "" if provider == "premiumize" else "torbox:"
         cache_key = f"beam:user-torrent:{scope}{user_info['id']}:{config['id']}:movie:tt0000001"
         ttl = 3600 if provider == "premiumize" else 1800
-        version = f"streams-v8:movie-v4:0:{revision}:{ttl}"
+        version = f"streams-v8:movie-v4:discovery-v3:0:{revision}:{ttl}"
         payload = {"streams": [{"name": "Native probe | 1080p", "description": "Synthetic fixture",
                                "url": "https://media.invalid/native-test.mp4", "behaviorHints": {"notWebReady": False}}],
                    "packDerived": False, "createdAt": int(time.time() * 1000)}
         if provider == "torbox":
-            version = f"torbox-results-v1:movie-v4:0:{revision}:{ttl}"
+            version = f"torbox-results-v1:movie-v4:discovery-v3:0:{revision}:{ttl}"
             now = int(time.time() * 1000)
             content = {"title": {"imdbId": "tt0000001", "type": "movie", "title": "Native probe",
                                   "startYear": 2026, "endYear": None, "source": "CINEMETA", "sourceId": "tt0000001"},
