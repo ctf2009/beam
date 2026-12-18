@@ -23,7 +23,8 @@ data class SearchHistoryEntry(
     val mediaType: String, val title: String?, val outcome: String,
     val cacheHit: Boolean, val returnedStreams: Int, val packDerived: Boolean,
     val counts: Map<String, Int>, val caches: Map<String, Map<String, Int>>,
-    val stages: List<SearchStage>, val providerId:String?=null
+    val stages: List<SearchStage>, val providerId:String?=null,
+    val discovery:List<DiscoveryAttempt> = emptyList()
 )
 
 /** Request-owned evidence, propagated through OTel context to worker threads. Never holds URLs or keys. */
@@ -31,6 +32,7 @@ class SearchObservation {
     val counts = ConcurrentHashMap<String, Int>()
     val caches = ConcurrentHashMap<String, ConcurrentHashMap<String, Int>>()
     val stages = CopyOnWriteArrayList<SearchStage>()
+    val discovery = CopyOnWriteArrayList<DiscoveryAttempt>()
     @Volatile var title: String? = null
     fun count(name: String, value: Int) { counts.merge(name, value.coerceAtLeast(0), Int::plus) }
     fun cache(name: String, hit: Boolean) {
@@ -78,7 +80,7 @@ class SearchHistory(
                     request.configuration.id, request.video.videoId, request.video.key.type, title?.take(300),
                     outcome, result.cacheHit, result.streams.size, result.packDerived,
                     observation.counts.toMap(), observation.caches.mapValues { it.value.toMap() },
-                    observation.stages.take(100), request.configuration.providerId))
+                    observation.stages.take(100), request.configuration.providerId, observation.discovery.take(100)))
             } catch (_: Exception) {
                 // Observability failure must not break playback or log secret-bearing exception messages.
                 registry.counter("beam.history.write.failures").increment()

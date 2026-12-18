@@ -91,7 +91,7 @@ class TorBoxStreamProvider(private val api:TorBoxApi,private val discovery:Candi
         telemetry.observeCache("torrent",shared!=null)
         val found=when {
             old!=null && !refresh -> ContentCandidates("CANDIDATES",old.content,old.candidates,old.discoveryComplete)
-            shared!=null -> ContentCandidates("CANDIDATES",MediaContent(shared.title,shared.episode,shared.seasonEpisodes),
+            shared!=null -> ContentCandidates("CANDIDATES",MediaContent(shared.title,shared.episode,shared.seasonEpisodes,shared.animeMappings),
                 shared.candidates.map { ReleaseCandidate("torrent-cache",null,it.releaseTitle,null,it.infoHash,it.evidence) })
             else -> discovery.discover(request.video)
         }
@@ -226,7 +226,7 @@ class TorBoxStreamProvider(private val api:TorBoxApi,private val discovery:Candi
             }
         }
         if(!saved)observe("CACHE_WRITE_SUPPRESSED")
-        return StreamResult(if(streams.isNotEmpty())StreamStatus.FOUND else failure?:StreamStatus.NOT_FOUND,streams,
+        return StreamResult(if(streams.isNotEmpty())StreamStatus.FOUND else failure?:(if(discoveryComplete)StreamStatus.NOT_FOUND else StreamStatus.UNAVAILABLE),streams,
             packDerived=live.any { videoId(it.content)==request.video.videoId && it.packDerived })
     }
 

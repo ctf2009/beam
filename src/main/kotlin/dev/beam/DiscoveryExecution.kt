@@ -13,6 +13,10 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 
+internal object DiscoveryDeadline {
+    val KEY=io.opentelemetry.context.ContextKey.named<Long>("beam-discovery-deadline")
+}
+
 /** Only public indexer discovery is coalesced. No provider credential or private link crosses this module. */
 @Component
 class DiscoveryExecution(
@@ -30,7 +34,9 @@ class DiscoveryExecution(
     fun <T> execute(queries: List<T>, search: (T) -> DiscoveryResult): List<DiscoveryResult> {
         val parent = Context.current()
         return runBlocking {
-            suspend fun one(query: T): DiscoveryResult = withTimeoutOrNull(timeoutMs) {
+            suspend fun one(query: T): DiscoveryResult {
+                val deadline=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+                return withTimeoutOrNull(timeoutMs) {
                 queued.incrementAndGet()
                 val waiting = System.nanoTime()
                 var acquired = false
@@ -41,11 +47,12 @@ class DiscoveryExecution(
                         registry.timer("beam.discovery.queue.wait").record(System.nanoTime() - waiting, TimeUnit.NANOSECONDS)
                         inFlight.incrementAndGet()
                         try {
-                            runInterruptible(Dispatchers.IO) { parent.makeCurrent().use { search(query) } }
+                            runInterruptible(Dispatchers.IO) { parent.with(DiscoveryDeadline.KEY,deadline).makeCurrent().use { search(query) } }
                         } finally { inFlight.decrementAndGet() }
                     }
                 } finally { if (!acquired) queued.decrementAndGet() }
             } ?: DiscoveryResult("TIMEOUT", complete = false)
+            }
             if (parallel) queries.map { async { one(it) } }.awaitAll() else queries.map { one(it) }
         }
     }

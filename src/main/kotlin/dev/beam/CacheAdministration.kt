@@ -5,6 +5,7 @@ import org.springframework.web.bind.annotation.*
 
 enum class ManagedCache(val slug:String,val label:String,val prefix:String?) {
     METADATA("metadata","Metadata Cache",null),
+    ANIME_MAPPING("anime-mapping","Anime Mapping Cache","beam:anime-mapping:"),
     INDEXER("indexer","Indexer Cache","beam:indexer:"),
     TORRENT("torrent","Torrent Cache (all providers)","beam:torrent:"),
     USER_TORRENT("user-torrent","User Torrent Cache (all providers)","beam:user-torrent:"),

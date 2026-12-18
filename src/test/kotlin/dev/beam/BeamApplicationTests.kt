@@ -20,7 +20,7 @@ import org.mockito.BDDMockito.given
 import tools.jackson.databind.json.JsonMapper
 import java.nio.file.Files
 
-@SpringBootTest(properties=["server.ssl.enabled=false","beam.movies.enabled=false","beam.series.enabled=false"])
+@SpringBootTest(properties=["beam.anime.mapping-enabled=false","server.ssl.enabled=false","beam.movies.enabled=false","beam.series.enabled=false"])
 class BeamApplicationTests {
  private val testClientIp="192.0.2."+clientSequence.incrementAndGet()
  companion object {
@@ -285,7 +285,7 @@ class BeamApplicationTests {
   user.call("/api/admin/caches",expected=403)
   user.call("/api/admin/caches/torrent/clear","POST",emptyMap<String,String>(),403)
   admin.call("/api/admin/caches/torrent/clear","POST",emptyMap<String,String>(),403,false)
-  assertEquals(7,admin.call("/api/admin/caches").path("caches").size())
+  assertEquals(8,admin.call("/api/admin/caches").path("caches").size())
   for(name in listOf("indexer","torrent","user-torrent")) {
    assertEquals(1,admin.call("/api/admin/caches/$name/clear","POST",emptyMap<String,String>()).path("deletedRows").asInt())
    assertEquals(0,admin.call("/api/admin/caches/$name/clear","POST",emptyMap<String,String>()).path("deletedRows").asInt())
@@ -373,7 +373,9 @@ class BeamApplicationTests {
   given(metadata.resolve(request)).willReturn(resolved)
   given(mockStreams.results("series",request.videoId)).willReturn(MockStreams(true,"https://beam.example").results("series",request.videoId))
   prowlarr.save(ProwlarrInput("http://prowlarr:9696/base","synthetic-key",true,SearchMode.STRUCTURED),"TEST")
-  val uri=java.net.URI("http://prowlarr:9696/base/api/v1/search?query=Game+of+Thrones+%7Bseason%3A1%7D%7Bepisode%3A2%7D&type=tvsearch&categories=5000&limit=100")
+  given(prowlarrHttp.get(java.net.URI("http://prowlarr:9696/base/api/v1/indexer"),"synthetic-key")).willReturn(
+   MetadataHttpResponse(200,"""[{"id":2,"name":"Test indexer","enable":true,"protocol":"torrent"}]""".toByteArray()))
+  val uri=java.net.URI("http://prowlarr:9696/base/api/v1/search?query=Game+of+Thrones+%7Bseason%3A1%7D%7Bepisode%3A2%7D&type=tvsearch&categories=5000&indexerIds=2&limit=100")
   given(prowlarrHttp.get(uri,"synthetic-key")).willReturn(MetadataHttpResponse(200,"""[{"title":"Example S01E02","size":123,"infoHash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]""".toByteArray()))
   val path=base+"stream/series/${request.videoId}.json"
   val response=mvc.perform(get(path)).andReturn().response

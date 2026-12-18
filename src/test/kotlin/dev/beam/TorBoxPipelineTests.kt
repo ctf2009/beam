@@ -18,7 +18,7 @@ import org.mockito.Mockito.*
 import tools.jackson.databind.json.JsonMapper
 import java.nio.file.Files
 
-@SpringBootTest(properties=["server.ssl.enabled=false","beam.movies.enabled=true"])
+@SpringBootTest(properties=["beam.anime.mapping-enabled=false","server.ssl.enabled=false","beam.movies.enabled=true"])
 class TorBoxPipelineTests {
     companion object {
         private val dir=Files.createTempDirectory("beam-torbox-")
@@ -41,6 +41,17 @@ class TorBoxPipelineTests {
     private val hash="a".repeat(40)
     private val video=VideoRequest.parse("movie","tt0133093")!!
     private val title=TitleMetadata("tt0133093","movie","The Matrix",1999,null,"CINEMETA","tt0133093")
+    @Test fun rejectedPartialDiscoveryIsNotDefinitiveAbsence() {
+        `when`(discovery.discover(video)).thenReturn(ContentCandidates("CANDIDATES",MediaContent(title),
+            listOf(ReleaseCandidate("test",2,"Other Movie 2001",1000,hash)),complete=false))
+        val(owner,cfg)=configuration()
+        val endpoint=java.net.URI(configs.installation(owner,cfg["id"].toString())["manifestUrl"]!!).path.replace("manifest.json","stream/movie/tt0133093.json")
+        val mvc=MockMvcBuilders.webAppContextSetup(context).apply<org.springframework.test.web.servlet.setup.DefaultMockMvcBuilder>(springSecurity()).build()
+        mvc.perform(get(endpoint)).andReturn()
+        val entry=(history.page(null,10)["entries"] as List<*>).first() as SearchHistoryEntry
+        assertEquals("UNAVAILABLE",entry.outcome)
+        verify(api,never()).cached(anyString(),anyList())
+    }
     @BeforeEach fun setup() {
         now=System.currentTimeMillis()+60000
         `when`(clock.now()).thenAnswer { now }
@@ -67,6 +78,18 @@ class TorBoxPipelineTests {
         java.net.URI(configs.installation(a,c["id"].toString())["manifestUrl"]!!).path.replace("manifest.json","stream/$type/$id.json")
     private fun call(path:String)=MockMvcBuilders.webAppContextSetup(context).apply<org.springframework.test.web.servlet.setup.DefaultMockMvcBuilder>(springSecurity()).build()
         .perform(get(path).secure(true)).andReturn().response.also { assertEquals(200,it.status) }
+    @Test fun animeAbsoluteFilesUseTheSameMatcherOnTorBox() {
+        val animeVideo=VideoRequest.parse("series","tt0388629:19:8")!!
+        val animeTitle=TitleMetadata("tt0388629","series","One Piece",1999,null,"cinemeta","tt0388629")
+        val episode=EpisodeMetadata(animeVideo.videoId,animeTitle.imdbId,19,8,"Pudding","2017-05-07T14:15:00Z",6039176)
+        val mapping=VerifiedAnimeEpisode(animeVideo.videoId,6039176,787,"2017-05-07","https://api.ani.zip/mappings?imdb_id=tt0388629",now)
+        val content=MediaContent(animeTitle,episode,listOf(episode),listOf(mapping))
+        `when`(discovery.discover(animeVideo)).thenReturn(ContentCandidates("CANDIDATES",content,listOf(ReleaseCandidate("test",6,"One Piece 787 1080p",1000,hash))))
+        `when`(api.inventory(anyString(),anyLong(),anyString())).thenReturn(TorBoxTorrent(42,hash,listOf(TorBoxFile(7,"One Piece 787 1080p.mkv",1000))))
+        val (owner,cfg)=configuration()
+        val result=call(path(owner,cfg,"series",animeVideo.videoId))
+        assertEquals(1,json.readTree(result.contentAsString).path("streams").size())
+    }
     @Test fun concurrentConfigurationsWithSameCredentialAttachOneCachedTorrent() {
         val(first,firstConfig)=configuration("first","same-key")
         val(second,secondConfig)=configuration("second","same-key")

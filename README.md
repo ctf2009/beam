@@ -33,7 +33,7 @@ Self-signed certificates are not a dependable cross-device Stremio setup. The di
 
 ## Getting started fast ? Native + acme.sh
 
-The current `v0.1.2` is a prerelease. Download packages from GitHub Releases.
+The current `v0.1.3` is a prerelease. Download packages from GitHub Releases.
 
 Run Beam directly on **Linux amd64**, without Java or Docker at runtime.
 
@@ -95,3 +95,5 @@ Passwords use Argon2id. Provider credentials, MFA secrets and private cached URL
 ## Licence
 
 [MIT](LICENSE). Use, modify and redistribute Beam, including commercially, while retaining the licence notice. Dependencies retain their respective licences.
+
+Discovery design and worked examples: [category recovery and anime episode identity](docs/discovery-recovery-anime.md) (v0.1.3).

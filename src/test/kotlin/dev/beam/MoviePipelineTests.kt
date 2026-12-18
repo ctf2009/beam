@@ -18,7 +18,7 @@ import org.mockito.Mockito.*
 import tools.jackson.databind.json.JsonMapper
 import java.nio.file.Files
 
-@SpringBootTest(properties=["server.ssl.enabled=false","beam.movies.enabled=true"])
+@SpringBootTest(properties=["beam.anime.mapping-enabled=false","server.ssl.enabled=false","beam.movies.enabled=true"])
 class MoviePipelineTests {
     companion object {
         private val dir=Files.createTempDirectory("beam-movies-")
@@ -36,14 +36,45 @@ class MoviePipelineTests {
     @Autowired lateinit var telemetry:BeamTelemetry
     @MockitoBean lateinit var provider:PremiumizeApi
     @MockitoBean lateinit var policy:PremiumizeCachePolicy
+    @MockitoBean lateinit var anime:AnimeMappingResolver
     @MockitoBean lateinit var metadata:MetadataResolver
     @MockitoBean lateinit var http:ProwlarrHttp
+    @MockitoBean lateinit var directory:ProwlarrIndexerDirectory
     private val json=JsonMapper.builder().build()
     private val a="a".repeat(40);private val b="b".repeat(40);private val c="c".repeat(40)
     private val request=VideoRequest.parse("movie","tt0133093")!!
     private val title=TitleMetadata("tt0133093","movie","The Matrix",1999,null,"CINEMETA","tt0133093")
     private fun response(text:String)=MetadataHttpResponse(200,text.toByteArray())
+    @Test fun independentCacheReusesHealthyIndexerAndRetriesFailedOne() {
+        `when`(directory.list(any(ProwlarrConnection::class.java)?:ProwlarrConnection(ProwlarrSettings("http://example",true,true,SearchMode.GENERIC),"test"),anyLong()))
+            .thenReturn(listOf(SearchIndexer(2,"Healthy"),SearchIndexer(5,"Failed")))
+        val healthy=java.util.concurrent.atomic.AtomicInteger();val failed=java.util.concurrent.atomic.AtomicInteger()
+        `when`(http.get(any(java.net.URI::class.java)?:java.net.URI("http://example"),anyString())).thenAnswer {
+            if((it.arguments[0] as java.net.URI).rawQuery.contains("indexerIds=5")) {
+                failed.incrementAndGet();MetadataHttpResponse(503,byteArrayOf())
+            } else { healthy.incrementAndGet();response("""[{"title":"The.Matrix.1999.1080p.BluRay.x264-A","infoHash":"$a"}]""") }
+        }
+        val(owner,cfg)=config();val endpoint=path(owner,cfg)
+        assertTrue(json.readTree(call(endpoint).contentAsString).path("streams").size()>0)
+        assertTrue(json.readTree(call(endpoint).contentAsString).path("streams").size()>0)
+        assertEquals(1,healthy.get());assertEquals(2,failed.get())
+        assertEquals(0,accounts.store.jdbc.queryForObject("SELECT count(*) FROM content_cache WHERE cache_key LIKE 'beam:user-torrent:%'",Int::class.java))
+    }
+    @Test fun rejectedPartialDiscoveryIsUnavailableRatherThanNotFound() {
+        `when`(directory.list(any(ProwlarrConnection::class.java)?:ProwlarrConnection(ProwlarrSettings("http://example",true,true,SearchMode.GENERIC),"test"),anyLong()))
+            .thenReturn(listOf(SearchIndexer(2,"Healthy"),SearchIndexer(5,"Failed")))
+        `when`(http.get(any(java.net.URI::class.java)?:java.net.URI("http://example"),anyString())).thenAnswer {
+            if((it.arguments[0] as java.net.URI).rawQuery.contains("indexerIds=5"))MetadataHttpResponse(503,byteArrayOf())
+            else response("""[{"title":"Other Movie 2001","infoHash":"$a"}]""")
+        }
+        val(owner,cfg)=config();call(path(owner,cfg))
+        val entry=(history.page(null,10)["entries"] as List<*>).first() as SearchHistoryEntry
+        assertEquals("UNAVAILABLE",entry.outcome)
+        assertTrue((entry.counts["INCOMPLETE_DISCOVERY"]?:0)>0)
+        verify(provider,never()).cached(anyString(),anyList())
+    }
     @BeforeEach fun setup() {
+        `when`(directory.list(any(ProwlarrConnection::class.java)?:ProwlarrConnection(ProwlarrSettings("http://example",true,true,SearchMode.GENERIC),"test"),anyLong())).thenReturn(listOf(SearchIndexer(2,"Test indexer")))
         val jdbc=accounts.store.jdbc
         jdbc.update("DELETE FROM search_history");jdbc.update("DELETE FROM content_cache");jdbc.update("DELETE FROM configurations");jdbc.update("DELETE FROM accounts");jdbc.update("DELETE FROM prowlarr_connection")
         `when`(policy.linkCacheTtlSeconds).thenReturn(3600)
@@ -86,6 +117,32 @@ class MoviePipelineTests {
             ProviderFile("Game.of.Thrones.S01E02.720p.WEB.x264.mkv",3000,"https://cdn.example/${it.arguments[0]}/episode-c"))) }
     }
     private fun seriesPath(owner:Account,cfg:Map<String,Any?>)=path(owner,cfg).replace("movie/tt0133093","series/tt0944947:1:2")
+    @Test fun animeUsesVerifiedNumberAndRevalidatesSharedCachedEvidence() {
+        val video=VideoRequest.parse("series","tt0388629:19:8")!!
+        val animeTitle=TitleMetadata("tt0388629","series","One Piece",1999,null,"cinemeta","tt0388629")
+        val episode=EpisodeMetadata(video.videoId,animeTitle.imdbId,19,8,"Pudding","2017-05-07T14:15:00Z",6039176)
+        val base=MediaContent(animeTitle,episode,listOf(episode))
+        val mapping=VerifiedAnimeEpisode(video.videoId,6039176,787,"2017-05-07","https://api.ani.zip/mappings?imdb_id=tt0388629",System.currentTimeMillis())
+        `when`(metadata.resolve(video)).thenReturn(MetadataResolution(ResolutionStatus.FOUND,animeTitle,episode,seasonEpisodes=listOf(episode)))
+        `when`(anime.enrich(base)).thenReturn(base.copy(animeMappings=listOf(mapping)))
+        `when`(http.get(any(java.net.URI::class.java)?:java.net.URI("http://example"),anyString())).thenAnswer { invocation ->
+            val uri=invocation.arguments[0] as java.net.URI
+            response(if(uri.rawQuery.contains("One+Piece+787")) """[{"title":"[Group] One Piece 787 1080p","infoHash":"$a"}]""" else "[]")
+        }
+        `when`(provider.files(anyString(),eq(a)?:a)).thenReturn(ProviderFiles("OK",listOf(ProviderFile("[Group] One Piece 787 1080p.mkv",1000,"https://cdn.example/anime"))))
+        val (owner,cfg)=config()
+        val endpoint=path(owner,cfg).replace("movie/tt0133093","series/${video.videoId}")
+        val result=call(endpoint)
+        assertEquals(1,json.readTree(result.contentAsString).path("streams").size())
+        val saved=cache.get("beam:torrent:series:${video.videoId}",TorrentEntry::class.java,"series-anime-v2:discovery-v3:1")!!
+        assertEquals(787,saved.animeMappings.single().absoluteNumber)
+        val attempts=((history.page(null,10)["entries"] as List<*>).first() as SearchHistoryEntry).discovery
+        assertTrue(attempts.any { it.strategy=="ABSOLUTE_EPISODE" && it.query=="One Piece 787" })
+        cache.clear("beam:user-torrent:","TEST","test")
+        clearInvocations(http)
+        assertEquals(1,json.readTree(call(endpoint).contentAsString).path("streams").size())
+        verifyNoInteractions(http)
+    }
     @Test fun grandTourRejectsOldEpisodeAndBypassesPreviouslyValidatedCaches() {
         val reboot=TitleMetadata("tt44974627","series","The Grand Tour",2026,null,"CINEMETA","tt44974627")
         val video=VideoRequest.parse("series","tt44974627:1:3")!!
@@ -121,7 +178,7 @@ class MoviePipelineTests {
         verify(provider).cached(anyString(),eq(listOf(a,c))?:emptyList())
         verify(provider,never()).files(anyString(),eq(b)?:b)
         verify(metadata).resolve(video)
-        val shared=cache.get(sharedKey,TorrentEntry::class.java,"series-pack-v1:1")!!
+        val shared=cache.get(sharedKey,TorrentEntry::class.java,"series-anime-v2:discovery-v3:1")!!
         assertEquals(listOf(c),shared.candidates.map { it.infoHash })
         assertEquals(ReleaseEvidence("tt44974627","2026-09-04T00:00:00Z"),shared.candidates.single().evidence)
         val repeat=call(endpoint)
@@ -141,9 +198,9 @@ class MoviePipelineTests {
         assertTrue(streams[0].path("url").asText().contains("alice-secret/episode-a"))
         verify(provider,never()).files(anyString(),(eq(b)?:b))
         assertEquals("HIT",call(path).getHeader("X-Beam-User-Cache"))
-        val shared=cache.get("beam:torrent:series:tt0944947:1:2",TorrentEntry::class.java,"series-pack-v1:1")!!
+        val shared=cache.get("beam:torrent:series:tt0944947:1:2",TorrentEntry::class.java,"series-anime-v2:discovery-v3:1")!!
         assertEquals(episode,shared.episode);assertEquals(2,shared.candidates.size)
-        assertNull(cache.get("beam:torrent:series:tt0944947:1:3",TorrentEntry::class.java,"series-pack-v1:1"))
+        assertNull(cache.get("beam:torrent:series:tt0944947:1:3",TorrentEntry::class.java,"series-anime-v2:discovery-v3:1"))
         configs.save(owner.id,ConfigurationInput("alice","premiumize",maxFileSizeBytes=4000),cfg["id"].toString())
         assertEquals(2,json.readTree(call(path).contentAsString).path("streams").size())
         verify(metadata,times(1)).resolve(seriesRequest)
@@ -181,7 +238,7 @@ class MoviePipelineTests {
         cache.put("beam:user-torrent:${owner.id}:$id:movie:tt0133093",
             mapOf("streams" to listOf(mapOf("name" to "beam | 1080p","description" to "Existing movie",
                 "url" to "https://cdn.example/existing","behaviorHints" to mapOf("filename" to "existing.mkv")))),
-            3600,"streams-v3:movie-v4:1:$revision:3600",true)
+            3600,"streams-v3:movie-v4:discovery-v3:1:$revision:3600",true)
         val result=call(path(owner,cfg))
         assertFalse(result.contentAsString.contains("https://cdn.example/existing"))
         val stream=json.readTree(result.contentAsString).path("streams")[0]
@@ -233,7 +290,7 @@ class MoviePipelineTests {
         val streams=json.readTree(first.contentAsString).path("streams")
         assertEquals(1,streams.size());assertTrue(streams[0].path("url").asText().endsWith("alice-secret/a"))
         verify(provider,never()).files(anyString(),(eq(b)?:b))
-        val shared=cache.get("beam:torrent:movie:tt0133093",TorrentEntry::class.java,"movie-v4:1")!!
+        val shared=cache.get("beam:torrent:movie:tt0133093",TorrentEntry::class.java,"movie-v4:discovery-v3:1")!!
         assertEquals(2,shared.candidates.size,"Oversized file remains available to other preferences")
         val rows=accounts.store.jdbc.queryForList("SELECT payload,private_value FROM content_cache")
         assertTrue(rows.none { it["payload"].toString().contains("alice-secret") || it["payload"].toString().contains("cdn.example") })
@@ -382,10 +439,10 @@ class MoviePipelineTests {
         assertEquals(2,streams.size()) // 2160p pack is cached, but each file exceeds this user's size preference.
         assertTrue(streams.all { it.path("description").asText().startsWith("S01E02") })
         val third="tt0944947:1:3"
-        val shared=cache.get("beam:torrent:series:$third",TorrentEntry::class.java,"series-pack-v1:1")!!
+        val shared=cache.get("beam:torrent:series:$third",TorrentEntry::class.java,"series-anime-v2:discovery-v3:1")!!
         assertEquals(setOf(a,b),shared.candidates.map { it.infoHash }.toSet())
         assertEquals("Lord Snow",shared.episode!!.title)
-        val second=cache.get("beam:torrent:series:tt0944947:1:2",TorrentEntry::class.java,"series-pack-v1:1")!!
+        val second=cache.get("beam:torrent:series:tt0944947:1:2",TorrentEntry::class.java,"series-anime-v2:discovery-v3:1")!!
         assertEquals(setOf(a,b,c),second.candidates.map { it.infoHash }.toSet())
         clearInvocations(provider,http,metadata)
         val repeat=call(endpoint.replace(":1:2",":1:3"))
@@ -436,10 +493,10 @@ class MoviePipelineTests {
             ProviderFile("Game.of.Thrones.S01/S01E01.1080p.WEB.x264.mkv",1000,"https://cdn.example/first"),
             ProviderFile("Game.of.Thrones.S01/S01E03.1080p.WEB.x264.mkv",1000,"https://cdn.example/third"))))
         val previous=TorrentEntry(seriesTitle,emptyList(),episode.copy(videoId="tt0944947:1:1",episode=1,title="Preserved"))
-        cache.put("beam:torrent:series:tt0944947:1:1",previous,86400,"series-pack-v1:1")
+        cache.put("beam:torrent:series:tt0944947:1:1",previous,86400,"series-anime-v2:discovery-v3:1")
         assertEquals(0,json.readTree(call(endpoint).contentAsString).path("streams").size())
-        assertEquals("Preserved",cache.get("beam:torrent:series:tt0944947:1:1",TorrentEntry::class.java,"series-pack-v1:1")!!.episode!!.title)
-        assertNull(cache.get("beam:torrent:series:tt0944947:1:2",TorrentEntry::class.java,"series-pack-v1:1"))
+        assertEquals("Preserved",cache.get("beam:torrent:series:tt0944947:1:1",TorrentEntry::class.java,"series-anime-v2:discovery-v3:1")!!.episode!!.title)
+        assertNull(cache.get("beam:torrent:series:tt0944947:1:2",TorrentEntry::class.java,"series-anime-v2:discovery-v3:1"))
         assertEquals("HIT",call(endpoint.replace(":1:2",":1:3")).getHeader("X-Beam-User-Cache"))
         verify(provider,never()).files(anyString(),eq(b)?:b)
         verify(provider,never()).files(anyString(),eq(c)?:c)

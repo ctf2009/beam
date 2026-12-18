@@ -42,9 +42,9 @@ class MovieContentMatcher(private val validator:MovieValidator):ContentMatcher {
         validator.select(expectedContent.title,torrentCandidate,torrentFiles)
 }
 @Component
-class SingleEpisodeContentMatcher(private val validator:SingleEpisodeValidation,private val packs:SeasonPackValidation):ContentMatcher {
+class SingleEpisodeContentMatcher(private val validator:SingleEpisodeValidation,private val packs:SeasonPackValidation,private val anime:AnimeFileValidation=AnimeFileValidation(BasicMovieValidator())):ContentMatcher {
     override val type="series"
-    override val cacheVersion="series-pack-v1"
+    override val cacheVersion="series-anime-v2"
     override fun supports(request:VideoRequest)=episodeTarget(request)!=null
     override fun releaseDecision(expectedContent:MediaContent,torrentCandidate:ReleaseCandidate):ReleaseDecision {
         val conflict=validator.conflict(expectedContent.title,torrentCandidate)
@@ -55,11 +55,12 @@ class SingleEpisodeContentMatcher(private val validator:SingleEpisodeValidation,
     override fun accepts(expectedContent:MediaContent,torrentCandidate:ReleaseCandidate)=
         validator.conflict(expectedContent.title,torrentCandidate)==null &&
             (validator.release(expectedContent.title,target(expectedContent),torrentCandidate.rawTitle,expectedContent.episode?.title)!=null ||
-                packs.release(expectedContent.title,target(expectedContent).season,torrentCandidate.rawTitle)!=null)
+                packs.release(expectedContent.title,target(expectedContent).season,torrentCandidate.rawTitle)!=null || anime.accepts(expectedContent,torrentCandidate))
     override fun select(expectedContent:MediaContent,torrentCandidate:ReleaseCandidate,torrentFiles:List<FileDescriptor>)=
         validator.select(expectedContent.title,target(expectedContent),torrentCandidate,torrentFiles,expectedContent.episode?.title)
     override fun selectAll(expectedContent:MediaContent,torrentCandidate:ReleaseCandidate,torrentFiles:List<FileDescriptor>):List<MatchedFile> =
         if(packs.release(expectedContent.title,target(expectedContent).season,torrentCandidate.rawTitle)!=null) packs.select(expectedContent,torrentCandidate,torrentFiles)
+        else if(anime.accepts(expectedContent,torrentCandidate))anime.select(expectedContent,torrentCandidate,torrentFiles)
         else super.selectAll(expectedContent,torrentCandidate,torrentFiles)
 }
 @Component

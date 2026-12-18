@@ -16,7 +16,7 @@ import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfig
 import java.nio.file.Files
 
 /** A test-only implementation with no Premiumize API dependency. Never registered in production. */
-@SpringBootTest(properties=["server.ssl.enabled=false","beam.lan-addon.enabled=true","beam.lan-addon.url=http://192.168.1.10:8080"])
+@SpringBootTest(properties=["beam.anime.mapping-enabled=false","server.ssl.enabled=false","beam.lan-addon.enabled=true","beam.lan-addon.url=http://192.168.1.10:8080"])
 @Import(AlternativeProviderTests.Fixture::class)
 class AlternativeProviderTests {
     companion object {

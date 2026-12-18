@@ -21,7 +21,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-@SpringBootTest(properties=["server.ssl.enabled=false", "beam.metadata.ttl-seconds=60", "beam.metadata.retry-seconds=5"])
+@SpringBootTest(properties=["beam.anime.mapping-enabled=false","server.ssl.enabled=false", "beam.metadata.ttl-seconds=60", "beam.metadata.retry-seconds=5"])
 class MetadataTests {
     companion object {
         private val dir=Files.createTempDirectory("beam-metadata-test-")

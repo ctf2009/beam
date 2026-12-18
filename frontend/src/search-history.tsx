@@ -4,7 +4,8 @@ import {useApp} from './context';
 
 type Policy={retentionDays:number;maxEntries:number};
 type Stage={stage:string;outcome:string;durationMs:number};
-type Search={providerId?:string|null;traceId:string;startedAt:number;durationMs:number;userId:string;configurationId:string;videoId:string;mediaType:string;title:string|null;outcome:string;cacheHit:boolean;returnedStreams:number;packDerived:boolean;counts:Record<string,number>;caches:Record<string,Record<string,number>>;stages:Stage[]};
+type DiscoveryAttempt={indexerId?:number|null;indexerName?:string|null;queueMs?:number;query:string;category:number|null;strategy:string;outcome:string;candidates:number;durationMs:number;cacheHit:boolean};
+type Search={discovery?:DiscoveryAttempt[];providerId?:string|null;traceId:string;startedAt:number;durationMs:number;userId:string;configurationId:string;videoId:string;mediaType:string;title:string|null;outcome:string;cacheHit:boolean;returnedStreams:number;packDerived:boolean;counts:Record<string,number>;caches:Record<string,Record<string,number>>;stages:Stage[]};
 type Page={entries:Search[];nextBefore:number;policy:Policy};
 type Timing={count:number;p50Ms:number;p95Ms:number;p99Ms:number};
 type Summary={total:number;outcomes:Record<string,number>;cached:Timing;uncached:Timing;policy:Policy};
@@ -40,6 +41,7 @@ export function SearchHistory(){
     <p>{Object.entries(search.caches).map(([name,counts])=>name+': '+Object.entries(counts).map(([result,count])=>result+' '+count).join(', ')).join(' · ')}</p>
     <p>{Object.entries(search.counts).map(([name,count])=>name+': '+count).join(' · ')}</p>
     <div className="table-scroll"><table className="data"><thead><tr><th>Stage</th><th>Outcome</th><th>Duration ms</th></tr></thead><tbody>{search.stages.map((stage,i)=><tr key={i}><td>{stage.stage}</td><td>{stage.outcome}</td><td>{stage.durationMs.toFixed(1)}</td></tr>)}</tbody></table></div>
+    {!!search.discovery?.length&&<div className="table-scroll"><table className="data"><thead><tr><th>Indexer</th><th>Query</th><th>Category</th><th>Strategy</th><th>Outcome</th><th>Candidates</th><th>Evidence</th></tr></thead><tbody>{search.discovery.map((attempt,i)=><tr key={i}><td>{attempt.indexerName??attempt.indexerId??"Aggregate"}</td><td>{attempt.query}</td><td>{attempt.category??'All'}</td><td>{attempt.strategy}</td><td>{attempt.outcome}</td><td>{attempt.candidates}</td><td>{attempt.cacheHit?'Cached discovery':attempt.durationMs.toFixed(0)+' ms; queue '+(attempt.queueMs??0).toFixed(0)+' ms'}</td></tr>)}</tbody></table></div>}
     <p className="small">Stages can overlap or contain other stages; their durations must not be added together. History excludes playback URLs, credentials, filenames and raw exception messages.</p>
    </details>)}
    {!!page?.nextBefore&&<button className="btn" disabled={loading} onClick={()=>void load(page.nextBefore)}>Older searches</button>}

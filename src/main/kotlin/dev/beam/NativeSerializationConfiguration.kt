@@ -15,6 +15,7 @@ import org.springframework.aot.hint.MemberCategory
 @RegisterReflectionForBinding(
     StreamEntry::class, TorrentEntry::class, DiscoveryResult::class,
     TorBoxAccountTorrent::class, TorBoxSavedResult::class, SearchHistoryEntry::class,
+    AnimeMappingSnapshot::class, VerifiedAnimeEpisode::class,
     TitleMetadata::class, EpisodeMetadata::class
 )
 class NativeSerializationConfiguration
