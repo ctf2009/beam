@@ -32,6 +32,26 @@ class MoviePipelineTests {
     @Autowired lateinit var configs:Configurations
     @Autowired lateinit var prowlarr:ProwlarrConfiguration
     @Autowired lateinit var cache:ContentCache
+    @Autowired lateinit var torrentLinks:TorrentLinkResolver
+    @MockitoBean lateinit var torrentLinkHttp:TorrentLinkHttp
+    @Test fun resolvedIdentityUsesSharedIndexerCacheWithoutCredentialBearingUrls() {
+        prowlarr.save(ProwlarrInput("http://prowlarr.example","secret-key",true),"test")
+        val connection=prowlarr.connection()!!
+        val hash="ab".repeat(20)
+        `when`(torrentLinkHttp.get(java.net.URI("http://prowlarr.example/7/download?link=reference"),"secret-key"))
+            .thenReturn(MetadataHttpResponse(302,byteArrayOf(),"magnet:?xt=urn:btih:$hash"))
+        val url="http://prowlarr.example/7/download?apikey=secret-key&link=reference"
+        assertEquals(hash,torrentLinks.resolve(connection,7,url))
+        assertEquals(hash,torrentLinks.resolve(connection,7,url))
+        verify(torrentLinkHttp,times(1)).get(java.net.URI("http://prowlarr.example/7/download?link=reference"),"secret-key")
+        val rows=accounts.store.jdbc.queryForList("SELECT cache_key,payload FROM content_cache WHERE cache_key LIKE 'beam:indexer:prowlarr:identity:%'")
+        assertEquals(1,rows.size)
+        assertFalse(rows.toString().contains("secret-key"))
+        assertFalse(rows.toString().contains("download?"))
+        cache.clear("beam:indexer:","test","indexer")
+        assertEquals(hash,torrentLinks.resolve(connection,7,url))
+        verify(torrentLinkHttp,times(2)).get(java.net.URI("http://prowlarr.example/7/download?link=reference"),"secret-key")
+    }
     @Autowired lateinit var history:SearchHistory
     @Autowired lateinit var telemetry:BeamTelemetry
     @MockitoBean lateinit var provider:PremiumizeApi

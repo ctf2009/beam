@@ -73,44 +73,56 @@ class ProwlarrHttpClient(private val telemetry: BeamTelemetry?): ProwlarrHttp {
 }
 
 @Component
-class ProwlarrSearchSource(private val config: ProwlarrConfiguration, private val http: ProwlarrHttp) {
+class ProwlarrSearchSource(private val config: ProwlarrConfiguration, private val http: ProwlarrHttp,
+    private val torrentLinks:TorrentLinkResolver?=null) {
     private val mapper=JsonMapper.builder().build()
     private val slots=Semaphore(2)
     fun search(query: DiscoveryQuery, indexerId:Int?=null,onProgress:(DiscoveryResult)->Unit={}): DiscoveryResult {
         val variants=discoveryVariants(query)
         val results=mutableListOf<DiscoveryResult>()
         for(variant in variants) {
-            results.add(observedSearch(variant,indexerId=indexerId))
+            results.add(observedSearch(variant,indexerId=indexerId) { partial ->
+                onProgress(partial.copy(candidates=interleave(results+partial).take(100),
+                    attempts=results.flatMap { it.attempts }+partial.attempts))
+            })
             if(results.any { it.candidates.isNotEmpty() })onProgress(DiscoveryResult("CANDIDATES",
-                results.flatMap { it.candidates }.distinctBy { it.infoHash to it.rawTitle }.take(100),
+                interleave(results).take(100),
                 complete=false,attempts=results.flatMap { it.attempts }))
         }
         // Exactly one recovery request, only when every normal variant returned an empty array.
         if(query.type=="movie" && results.all { it.status=="EMPTY_UNCONFIRMED" }) {
-            val fallback=observedSearch(query,categoryFree=true,indexerId=indexerId)
+            val fallback=observedSearch(query,categoryFree=true,indexerId=indexerId,onProgress=onProgress)
             return fallback.copy(attempts=results.flatMap { it.attempts }+fallback.attempts)
         }
         if(results.size==1)return results.single()
         // Interleave before the combined cap so a full first response cannot exclude the variant.
-        val merged=(0 until 100).flatMap { index -> results.mapNotNull { it.candidates.getOrNull(index) } }
-            .distinctBy { listOf(it.infoHash,it.rawTitle) }
+        val merged=interleave(results)
         val successful=results.firstOrNull { it.status=="CANDIDATES" }
         return (successful?:results.first()).copy(
             candidates=merged.take(100),truncated=merged.size>100 || results.any { it.truncated },
             complete=results.all { it.complete && (it.status=="CANDIDATES" || it.status=="EMPTY_UNCONFIRMED") },
             attempts=results.flatMap { it.attempts })
     }
-    private fun observedSearch(query:DiscoveryQuery,categoryFree:Boolean=false,indexerId:Int?=null):DiscoveryResult {
+    private fun interleave(results:List<DiscoveryResult>)=(0 until 100)
+        .flatMap { index -> results.mapNotNull { it.candidates.getOrNull(index) } }
+        .distinctBy { it.infoHash to it.rawTitle }
+    private fun observedSearch(query:DiscoveryQuery,categoryFree:Boolean=false,indexerId:Int?=null,
+        onProgress:(DiscoveryResult)->Unit={}):DiscoveryResult {
         val started=System.nanoTime()
         val plan=(if(config.connection()?.settings?.mode==SearchMode.STRUCTURED) ProwlarrStructuredQueryStrategy()
             else ProwlarrGenericQueryStrategy()).plan(query)
-        val result=searchSingle(query,categoryFree,indexerId)
+        val result=searchSingle(query,categoryFree,indexerId) { partial ->
+            onProgress(partial.copy(complete=false,attempts=listOf(DiscoveryAttempt(plan.query,
+                if(categoryFree)null else plan.category,"TORRENT_IDENTITY",partial.status,partial.candidates.size,
+                (System.nanoTime()-started)/1000000.0,indexerId=indexerId))))
+        }
         val attempt=DiscoveryAttempt(plan.query.take(600),if(categoryFree)null else plan.category,
             if(categoryFree)"CATEGORY_FALLBACK" else plan.reason?:plan.mode.name,result.status,result.candidates.size,
             (System.nanoTime()-started)/1000000.0,indexerId=indexerId)
-        return result.copy(complete=result.status in setOf("CANDIDATES","EMPTY_UNCONFIRMED"),attempts=listOf(attempt))
+        return result.copy(complete=result.complete && result.status in setOf("CANDIDATES","EMPTY_UNCONFIRMED"),attempts=listOf(attempt))
     }
-    private fun searchSingle(query: DiscoveryQuery,categoryFree:Boolean,indexerId:Int?): DiscoveryResult {
+    private fun searchSingle(query: DiscoveryQuery,categoryFree:Boolean,indexerId:Int?,
+        onProgress:(DiscoveryResult)->Unit): DiscoveryResult {
         val connection=config.connection() ?: return DiscoveryResult("NOT_CONFIGURED")
         if(!connection.settings.enabled) return DiscoveryResult("DISABLED")
         if(query.title.isBlank() || query.title.length>512 || query.title.any { it.isISOControl() })
@@ -129,6 +141,7 @@ class ProwlarrSearchSource(private val config: ProwlarrConfiguration, private va
                 ?: return DiscoveryResult("INVALID_RESPONSE",mode=plan.mode)
             if(!root.isArray) return DiscoveryResult("INVALID_RESPONSE",mode=plan.mode)
             val candidates=mutableListOf<ReleaseCandidate>()
+            val pending=mutableListOf<Pair<Int,String>>()
             for(row in root) {
                 if(candidates.size==100) break
                 val name=row.path("title")
@@ -144,9 +157,23 @@ class ProwlarrSearchSource(private val config: ProwlarrConfiguration, private va
                     ?.takeIf { it.length<=40 }?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toString() }.getOrNull() }
                 val evidence=if(imdb!=null || published!=null)ReleaseEvidence(imdb,published) else null
                 candidates.add(ReleaseCandidate("prowlarr",indexer,name.asText(),size,hash,evidence))
+                val link=row.path("downloadUrl").asText("")
+                if(hash==null && torrentLinks!=null && TorrentLinkResolver.reference(connection.settings.baseUrl,indexer,link)!=null)
+                    pending.add(candidates.lastIndex to link)
+            }
+            if(candidates.any { it.infoHash!=null })onProgress(DiscoveryResult("CANDIDATES",candidates.toList(),complete=false))
+            var unresolved=pending.size>20
+            for((position,link) in pending.take(20)) {
+                val candidate=candidates[position]
+                val hash=torrentLinks?.resolve(connection,candidate.indexerId,link)
+                if(hash==null)unresolved=true
+                else {
+                    candidates[position]=candidate.copy(infoHash=hash)
+                    onProgress(DiscoveryResult("CANDIDATES",candidates.toList(),complete=false))
+                }
             }
             // Empty aggregate results do not prove that every selected indexer succeeded.
-            return DiscoveryResult(if(candidates.isEmpty()) "EMPTY_UNCONFIRMED" else "CANDIDATES",candidates,plan.mode,plan.reason,root.size()>100)
+            return DiscoveryResult(if(candidates.isEmpty()) "EMPTY_UNCONFIRMED" else "CANDIDATES",candidates,plan.mode,plan.reason,root.size()>100,complete=!unresolved)
         } catch (_: java.net.http.HttpTimeoutException) { return DiscoveryResult("TIMEOUT",mode=plan.mode) }
         catch (interrupted: InterruptedException) {
             Thread.currentThread().interrupt()

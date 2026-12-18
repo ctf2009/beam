@@ -1,0 +1,34 @@
+# Torrent identity resolution
+
+Status: implemented for 0.1.5; deployment acceptance pending.
+
+Some Prowlarr indexers return a download link instead of an inline infohash or
+magnet. EXT resolves these lazily; 1337x exposes magnets on detail pages.
+
+1. Beam searches Prowlarr as usual and uses any valid inline hash first.
+2. For a missing hash, Beam validates that the download URL belongs to the
+   configured Prowlarr origin and the candidate's indexer download endpoint.
+3. Beam checks an identity entry within `Indexer Cache`. Its key contains a
+   SHA-256 digest of the credential-free download reference, not the URL or key.
+4. On a miss, Beam requests Prowlarr with its current credential. A magnet
+   redirect supplies the infohash; a torrent response supplies its exact bencoded
+   info dictionary, whose SHA-1 identifies a v1 torrent. Video is not downloaded.
+5. Successful hashes are cached for six hours, scoped to the Prowlarr connection
+   revision. Failed resolutions are not cached. Candidate search responses also
+   retain the resolved hashes through the existing Indexer Cache.
+6. Normal matching, provider cached-only checks, file validation and preferences
+   still apply. Resolving a hash does not establish identity or availability.
+
+Requests have bounded response sizes, timeouts and global concurrency. Discovery
+cancellation interrupts them. Completed candidates are published progressively;
+an unfinished candidate does not discard already resolved candidates. Redirects
+to arbitrary HTTP destinations are not followed and Prowlarr credentials are
+never forwarded to another origin. Raw download URLs never enter candidate JSON,
+logs or shared cache payloads. The initial implementation resolves at most twenty
+missing hashes per indexer search response, in source order.
+
+Example: Prowlarr returns candidate `Example S01E03` with no hash and a download
+URL. Beam requests that Prowlarr endpoint; it returns `302 Location:
+magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567`. Beam stores only the
+normalised hash under the hashed identity key, then passes that hash through the
+existing provider flow. On a repeat request, no detail-page resolution is needed.

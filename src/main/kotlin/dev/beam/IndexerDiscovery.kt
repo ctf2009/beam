@@ -112,7 +112,7 @@ class IndependentIndexerSearch(private val configuration:ProwlarrConfiguration,
         onProgress:(DiscoveryResult)->Unit):DiscoveryResult {
         val key="beam:indexer:prowlarr:individual:${indexer.id}:"+
             URLEncoder.encode(listOf(query.type,query.imdbId,query.title,query.year,query.season,query.episode,query.absoluteEpisode).joinToString("|"),Charsets.UTF_8)
-        val version="independent-v1:$revision"
+        val version="independent-v2:$revision"
         cache.get(key,DiscoveryResult::class.java,version)?.let { hit ->
             return hit.copy(attempts=hit.attempts.map { it.copy(cacheHit=true) })
         }
