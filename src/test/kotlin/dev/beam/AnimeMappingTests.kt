@@ -13,6 +13,24 @@ class AnimeMappingTests {
     private val validator=AnimeFileValidation(BasicMovieValidator())
     private val mapped=content.copy(animeMappings=AnimeMappingResolver.verify(content,source))
     private fun candidate(name:String)=ReleaseCandidate("test",1,name,null,"a".repeat(40))
+    @Test fun actualResolverAndTelemetryAcceptMappingCacheHitAndMiss() {
+        val registry=io.micrometer.core.instrument.simple.SimpleMeterRegistry()
+        val telemetry=BeamTelemetry(registry)
+        val cache=org.mockito.Mockito.mock(ContentCache::class.java)
+        val adapter=object:AnimeMappingAdapter { override fun fetch(imdbId:String)=source }
+        try {
+            val resolver=AnimeMappingResolver(adapter,cache,telemetry,true)
+            assertEquals(787,resolver.enrich(content).animeMappings.single().absoluteNumber)
+            org.mockito.Mockito.`when`(cache.get(org.mockito.Mockito.anyString(),
+                org.mockito.Mockito.eq(AnimeMappingSnapshot::class.java)?:AnimeMappingSnapshot::class.java,
+                org.mockito.Mockito.anyString(),org.mockito.Mockito.eq(false),org.mockito.Mockito.anyLong()))
+                .thenReturn(source)
+            assertEquals(787,resolver.enrich(content).animeMappings.single().absoluteNumber)
+            assertEquals(1.0,registry.get("beam.cache.requests").tag("cache","anime-mapping").tag("result","HIT").counter().count())
+            assertEquals(1.0,registry.get("beam.cache.requests").tag("cache","anime-mapping").tag("result","MISS").counter().count())
+            assertTrue(telemetry.recent.snapshot().all { it.attributes["beam.outcome"]=="VERIFIED" })
+        } finally { telemetry.close();registry.close() }
+    }
     @Test fun mappingRequiresBothSeriesAndStableEpisodeIdentityAndAirDate() {
         assertEquals(787,mapped.animeMappings.single().absoluteNumber)
         assertTrue(AnimeMappingResolver.verify(content,source.copy(imdbId="tt11737520")).isEmpty())

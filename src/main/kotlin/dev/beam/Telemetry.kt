@@ -56,7 +56,8 @@ class TraceStep(private val span: Span) {
     companion object {
         private val errors=setOf("ERROR","REJECTED","UNAVAILABLE","TIMEOUT","INVALID_RESPONSE","INVALID_CREDENTIALS","MISCONFIGURED","RATE_LIMITED")
         private val outcomes=errors+setOf("OK","FOUND","NOT_FOUND","EPISODE_NOT_FOUND","CANDIDATES","EMPTY_UNCONFIRMED",
-            "NOT_CONFIGURED","DISABLED","METADATA_UNAVAILABLE","INVALID_QUERY","BUSY","CONNECTED","CONFIGURATION_CHANGED")
+            "NOT_CONFIGURED","DISABLED","METADATA_UNAVAILABLE","INVALID_QUERY","BUSY","CONNECTED","CONFIGURATION_CHANGED",
+            "VERIFIED","UNRESOLVED","UNSUPPORTED_TYPE","IDENTITY_MISMATCH","INVALID_ID")
     }
 }
 
@@ -103,7 +104,7 @@ class BeamTelemetry(private val registry: MeterRegistry) {
         Context.current().get(SearchObservation.KEY)?.count(stage.name,count)
     }
     fun observeCache(name:String,hit:Boolean) {
-        require(name in setOf("metadata","indexer","torrent","user-torrent","torbox-account-torrent"))
+        require(name in setOf("metadata","indexer","torrent","user-torrent","torbox-account-torrent","anime-mapping"))
         Context.current().get(SearchObservation.KEY)?.cache(name,hit)
         registry.counter("beam.cache.requests","cache",name,"result",if(hit) "HIT" else "MISS").increment()
     }
