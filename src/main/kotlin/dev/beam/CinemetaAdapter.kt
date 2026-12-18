@@ -117,7 +117,8 @@ class CinemetaAdapter(private val http: MetadataHttp): MetadataAdapter {
                 val id = "${key.imdbId}:$season:$episode"
                 require(video.path("id").asText() == id)
                 val released = text(video.path("released"))?.let { runCatching { Instant.parse(it).toString() }.getOrNull() }
-                EpisodeMetadata(id, key.imdbId, season, episode, text(video.path("name")), released)
+                EpisodeMetadata(id, key.imdbId, season, episode, text(video.path("name")), released,
+                    video.path("tvdb_id").takeIf { it.isIntegralNumber && it.canConvertToLong() }?.asLong()?.takeIf { it>0 })
             }.also { require(it.map(EpisodeMetadata::videoId).distinct().size == it.size) }
         } else emptyList()
         MetadataFetch.Found(MetadataSnapshot(parent, episodes))

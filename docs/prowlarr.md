@@ -1,12 +1,12 @@
 # Prowlarr connection and indexer setup
 
-Current reference checked on 13 December 2026 against running configuration and Beam source. Reading settings does not prove every indexer is reachable today or that any title is cached by a provider.
+Request behaviour describes Beam v0.1.3. Example indexer settings below must be tested on your installation; they do not guarantee reachability or cached content.
 
 Beam uses one administrator-managed Prowlarr connection shared by all users. Supply its reachable base URL and generated API key. Existing Prowlarr installations are supported. The key is encrypted in Beam and is separate from the user's Beam addon key and Premiumize/TorBox credentials.
 
-## Reference indexers
+## Example indexer configuration
 
-These settings reproduce the reference configuration, not a ranking or a coverage guarantee. IDs belong to each Prowlarr database; select definitions by name and use your own assigned IDs.
+These are illustrative setup choices, not a ranking or a coverage guarantee. IDs belong to each Prowlarr database; select definitions by name and use your own assigned IDs.
 
 | Indexer | Enabled | Saved base URL | Query timeout | FlareSolverr tag |
 | --- | --- | --- | --- | --- |
@@ -14,11 +14,12 @@ These settings reproduce the reference configuration, not a ranking or a coverag
 | Internet Archive | Yes | https://archive.org/ | 20 seconds | None |
 | Uindex | Yes | https://uindex.org/ | 20 seconds | `beam-flaresolverr` |
 | EZTV | Yes | https://eztv.wf/ | 20 seconds | `beam-flaresolverr` |
+| Nyaa.si | Yes | https://nyaa.si/ | 15 seconds | None |
 | The Pirate Bay | No | https://thepiratebay.org/ | Not overridden | None |
 
-1337x is not configured. Earlier statements that EZTV was unavailable or only Knaben and Internet Archive were enabled describe November, not the current setup. Definitions and domains can change: verify each connection on your installation instead of substituting an unverified mirror.
+Definitions and domains can change: verify each connection on your installation instead of substituting an unverified mirror.
 
-The FlareSolverr proxy points to `http://flaresolverr:8191/`, uses tag `beam-flaresolverr` and has a 45-second request timeout. Only Uindex and EZTV share the tag. See [FlareSolverr](flaresolverr.md).
+In this example, the FlareSolverr proxy points to `http://flaresolverr:8191/`, uses tag `beam-flaresolverr` and has a 45-second request timeout. Only Uindex and EZTV share the tag. See [FlareSolverr](flaresolverr.md).
 
 ## Network and setup
 
@@ -39,8 +40,9 @@ A loopback host binding such as `127.0.0.1:9696:9696` keeps the Prowlarr UI off 
 
 After authentication and configuration ownership checks, the selected provider can reuse usable content/link caches. If discovery is required, `ProwlarrCandidateDiscovery` resolves Cinemeta metadata and plans:
 
-- Movie: one movie query. A word-internal apostrophe adds a second spelling variant, sequentially within that search.
+- Movie: one movie query per enabled torrent indexer; an empty normal search can trigger a category-free fallback. A word-internal apostrophe adds a second spelling variant, sequentially within that search.
 - Episode: an episode query and a season query, concurrently by default with bounded execution and coalescing of identical searches.
+- A verified external anime mapping can add an absolute-number query; see [mapping and independent-indexer flow](discovery-recovery-anime.md).
 - Each planned query checks `Indexer Cache` before Prowlarr. Complete non-empty results are stored for six hours. Empty/failed results are not confirmed negative cache entries.
 
 Single-season packs are implemented. Combined-episode files such as `S05E03E04` and multi-season packs remain unsupported. Search results are candidates: Beam still validates identity, checks provider availability, resolves and validates files, and applies preferences before returning streams.

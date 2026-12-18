@@ -37,14 +37,14 @@ class PremiumizeStreamProvider(private val api:PremiumizeApi,private val discove
         if(existing!=null)return StreamResult(StreamStatus.FOUND,existing.streams,true,existing.packDerived)
         val shared=cache.content()
         telemetry.observeCache("torrent",shared!=null)
-        val found=if(shared!=null) ContentCandidates("CANDIDATES",MediaContent(shared.title,shared.episode,shared.seasonEpisodes),
+        val found=if(shared!=null) ContentCandidates("CANDIDATES",MediaContent(shared.title,shared.episode,shared.seasonEpisodes,shared.animeMappings),
             shared.candidates.map { ReleaseCandidate("torrent-cache",null,it.releaseTitle,null,it.infoHash,it.evidence) })
             else discovery.discover(video)
         if(found.status!="CANDIDATES")return StreamResult(StreamStatus.fromUpstream(found.status))
         val content=found.content?.takeIf { it.matches(video) }?:return StreamResult(StreamStatus.METADATA_UNAVAILABLE)
         telemetry.observeTitle(content.title.title)
         val eligible=eligible(content,found.candidates,matcher)
-        if(eligible.isEmpty())return StreamResult(StreamStatus.NOT_FOUND)
+        if(eligible.isEmpty())return StreamResult(if(found.complete)StreamStatus.NOT_FOUND else StreamStatus.UNAVAILABLE)
         val secret=request.configuration.credential.reveal()
         val availability=telemetry.measure(TraceStage.PROVIDER_CACHE) { step ->
             api.cached(secret,eligible.map { it.infoHash!! }).also { step.outcome(it.status);step.candidates(it.hashes.size) }
@@ -79,7 +79,7 @@ class PremiumizeStreamProvider(private val api:PremiumizeApi,private val discove
         // Distinguish upstream failure from a successful search with no valid files.
         val status=when {
             streams.isNotEmpty()->StreamStatus.FOUND
-            results.any { it?.providerSucceeded!=true }->StreamStatus.UNAVAILABLE
+            !found.complete || results.any { it?.providerSucceeded!=true }->StreamStatus.UNAVAILABLE
             else->StreamStatus.NOT_FOUND
         }
         return StreamResult(status,streams,packDerived=grouped[video.videoId]?.any { it.packDerived }==true)

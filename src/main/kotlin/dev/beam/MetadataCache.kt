@@ -26,6 +26,11 @@ class MetadataCache(private val store: Store,
             title TEXT, released_at TEXT, UNIQUE(series_imdb_id,season,episode),
             CHECK(video_id=series_imdb_id || ':' || season || ':' || episode),
             FOREIGN KEY(series_imdb_id,media_type) REFERENCES metadata_titles(imdb_id,media_type) ON DELETE CASCADE)""")
+        if(store.jdbc.queryForList("PRAGMA table_info(metadata_episodes)").none { it["name"]=="tvdb_id" }) {
+            store.jdbc.execute("ALTER TABLE metadata_episodes ADD COLUMN tvdb_id INTEGER")
+            // Refresh old series snapshots lazily so stable episode IDs can be retained.
+            store.jdbc.update("UPDATE metadata_titles SET expires_at=0 WHERE media_type='series'")
+        }
         store.jdbc.execute("""CREATE TABLE IF NOT EXISTS metadata_attempts(
             imdb_id TEXT NOT NULL, media_type TEXT NOT NULL, source TEXT NOT NULL,
             retry_at INTEGER NOT NULL, outcome TEXT NOT NULL, PRIMARY KEY(imdb_id,media_type,source))""")
@@ -85,7 +90,7 @@ class MetadataCache(private val store: Store,
         return store.jdbc.query("SELECT * FROM metadata_episodes WHERE series_imdb_id=? AND season=? AND episode>0 ORDER BY episode LIMIT 200",
             { r,_ -> readEpisode(r) },title.imdbId,season)
     }
-    private fun readEpisode(r: ResultSet) = EpisodeMetadata(r.getString("video_id"),r.getString("series_imdb_id"),r.getInt("season"),r.getInt("episode"),r.getString("title"),r.getString("released_at"))
+    private fun readEpisode(r: ResultSet) = EpisodeMetadata(r.getString("video_id"),r.getString("series_imdb_id"),r.getInt("season"),r.getInt("episode"),r.getString("title"),r.getString("released_at"), (r.getObject("tvdb_id") as? Number)?.toLong())
 
     /** Parent and episode are read consistently with eviction; no network work holds this monitor. */
     @Synchronized fun lookup(request: VideoRequest, source: String, now: Long): Pair<CachedTitle?,EpisodeMetadata?> {
@@ -129,8 +134,8 @@ class MetadataCache(private val store: Store,
         if (t.type == "series") {
             store.jdbc.update("DELETE FROM metadata_episodes WHERE series_imdb_id=?",t.imdbId)
             snapshot.episodes.forEach { e ->
-                store.jdbc.update("""INSERT INTO metadata_episodes(video_id,series_imdb_id,season,episode,title,released_at)
-                    VALUES(?,?,?,?,?,?)""",e.videoId,e.seriesImdbId,e.season,e.episode,e.title,e.releasedAt)
+                store.jdbc.update("""INSERT INTO metadata_episodes(video_id,series_imdb_id,season,episode,title,released_at,tvdb_id)
+                    VALUES(?,?,?,?,?,?,?)""",e.videoId,e.seriesImdbId,e.season,e.episode,e.title,e.releasedAt,e.tvdbId)
             }
         }
         writeAttempt(MetadataKey(t.imdbId,t.type),t.source,now+(cooldown?:policy.retrySeconds*1000),"SUCCESS")

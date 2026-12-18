@@ -73,32 +73,56 @@ class ProwlarrHttpClient(private val telemetry: BeamTelemetry?): ProwlarrHttp {
 }
 
 @Component
-class ProwlarrSearchSource(private val config: ProwlarrConfiguration, private val http: ProwlarrHttp): SearchSource {
+class ProwlarrSearchSource(private val config: ProwlarrConfiguration, private val http: ProwlarrHttp) {
     private val mapper=JsonMapper.builder().build()
     private val slots=Semaphore(2)
-    override fun search(query: DiscoveryQuery): DiscoveryResult {
+    fun search(query: DiscoveryQuery, indexerId:Int?=null,onProgress:(DiscoveryResult)->Unit={}): DiscoveryResult {
         val variants=discoveryVariants(query)
-        if(variants.size==1)return searchSingle(query)
-        val results=variants.map { searchSingle(it) }
+        val results=mutableListOf<DiscoveryResult>()
+        for(variant in variants) {
+            results.add(observedSearch(variant,indexerId=indexerId))
+            if(results.any { it.candidates.isNotEmpty() })onProgress(DiscoveryResult("CANDIDATES",
+                results.flatMap { it.candidates }.distinctBy { it.infoHash to it.rawTitle }.take(100),
+                complete=false,attempts=results.flatMap { it.attempts }))
+        }
+        // Exactly one recovery request, only when every normal variant returned an empty array.
+        if(query.type=="movie" && results.all { it.status=="EMPTY_UNCONFIRMED" }) {
+            val fallback=observedSearch(query,categoryFree=true,indexerId=indexerId)
+            return fallback.copy(attempts=results.flatMap { it.attempts }+fallback.attempts)
+        }
+        if(results.size==1)return results.single()
         // Interleave before the combined cap so a full first response cannot exclude the variant.
         val merged=(0 until 100).flatMap { index -> results.mapNotNull { it.candidates.getOrNull(index) } }
             .distinctBy { listOf(it.infoHash,it.rawTitle) }
         val successful=results.firstOrNull { it.status=="CANDIDATES" }
         return (successful?:results.first()).copy(
             candidates=merged.take(100),truncated=merged.size>100 || results.any { it.truncated },
-            complete=results.all { it.status=="CANDIDATES" || it.status=="EMPTY_UNCONFIRMED" })
+            complete=results.all { it.complete && (it.status=="CANDIDATES" || it.status=="EMPTY_UNCONFIRMED") },
+            attempts=results.flatMap { it.attempts })
     }
-    private fun searchSingle(query: DiscoveryQuery): DiscoveryResult {
+    private fun observedSearch(query:DiscoveryQuery,categoryFree:Boolean=false,indexerId:Int?=null):DiscoveryResult {
+        val started=System.nanoTime()
+        val plan=(if(config.connection()?.settings?.mode==SearchMode.STRUCTURED) ProwlarrStructuredQueryStrategy()
+            else ProwlarrGenericQueryStrategy()).plan(query)
+        val result=searchSingle(query,categoryFree,indexerId)
+        val attempt=DiscoveryAttempt(plan.query.take(600),if(categoryFree)null else plan.category,
+            if(categoryFree)"CATEGORY_FALLBACK" else plan.reason?:plan.mode.name,result.status,result.candidates.size,
+            (System.nanoTime()-started)/1000000.0,indexerId=indexerId)
+        return result.copy(complete=result.status in setOf("CANDIDATES","EMPTY_UNCONFIRMED"),attempts=listOf(attempt))
+    }
+    private fun searchSingle(query: DiscoveryQuery,categoryFree:Boolean,indexerId:Int?): DiscoveryResult {
         val connection=config.connection() ?: return DiscoveryResult("NOT_CONFIGURED")
         if(!connection.settings.enabled) return DiscoveryResult("DISABLED")
         if(query.title.isBlank() || query.title.length>512 || query.title.any { it.isISOControl() })
             return DiscoveryResult("INVALID_QUERY")
-        if(!slots.tryAcquire()) return DiscoveryResult("BUSY")
+        if(indexerId==null && !slots.tryAcquire()) return DiscoveryResult("BUSY")
         val plan=(if(connection.settings.mode==SearchMode.STRUCTURED) ProwlarrStructuredQueryStrategy()
             else ProwlarrGenericQueryStrategy()).plan(query)
         try {
             val encoded=URLEncoder.encode(plan.query,Charsets.UTF_8)
-            val uri=URI.create(connection.settings.baseUrl+"/api/v1/search?query=$encoded&type=${plan.type}&categories=${plan.category}&limit=100")
+            val category=if(categoryFree)"" else "&categories=${plan.category}"
+            val selected=indexerId?.let { "&indexerIds=$it" }?:""
+            val uri=URI.create(connection.settings.baseUrl+"/api/v1/search?query=$encoded&type=${plan.type}$category$selected&limit=100")
             val response=http.get(uri,connection.key)
             if(response.status!=200) return DiscoveryResult(status(response.status),mode=plan.mode,reason=plan.reason)
             val root=runCatching { mapper.readTree(response.bytes) }.getOrNull()
@@ -124,9 +148,13 @@ class ProwlarrSearchSource(private val config: ProwlarrConfiguration, private va
             // Empty aggregate results do not prove that every selected indexer succeeded.
             return DiscoveryResult(if(candidates.isEmpty()) "EMPTY_UNCONFIRMED" else "CANDIDATES",candidates,plan.mode,plan.reason,root.size()>100)
         } catch (_: java.net.http.HttpTimeoutException) { return DiscoveryResult("TIMEOUT",mode=plan.mode) }
-        catch (_: InterruptedException) { Thread.currentThread().interrupt(); return DiscoveryResult("UNAVAILABLE",mode=plan.mode) }
+        catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+            if(indexerId!=null)throw interrupted
+            return DiscoveryResult("UNAVAILABLE",mode=plan.mode)
+        }
         catch (_: Exception) { return DiscoveryResult("UNAVAILABLE",mode=plan.mode) }
-        finally { slots.release() }
+        finally { if(indexerId==null)slots.release() }
     }
     fun verify(): Map<String,String> {
         val connection=config.connection() ?: return mapOf("status" to "NOT_CONFIGURED")

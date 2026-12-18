@@ -40,7 +40,9 @@ class BasicMovieValidator: MovieValidator {
     fun technicalFacts(name: String): MediaFacts? = facts(words(name))
     private fun facts(suffix: String): MediaFacts? {
         fun matches(pattern: String) = Regex("(?:^| )(?:$pattern)(?: |$)").containsMatchIn(suffix)
-        val resolutions = listOf("2160p" to "2160p|4k","1080p" to "1080p","720p" to "720p","480p" to "480p").filter { matches(it.second) }.map { it.first }
+        val resolutions = listOf("2160p" to "2160p|4k|3840x2160","1080p" to "1080p|1920x1080",
+            "720p" to "720p|1280x720","480p" to "480p|848x480|854x480|640x480")
+            .filter { matches(it.second) }.map { it.first }
         val sources = listOf("CAM" to "cam|hdcam","TELESYNC" to "telesync|hdts|ts","TELECINE" to "telecine|hdtc|tc",
             "SCREENER" to "screener|dvdscr|scr","WORKPRINT" to "workprint|wp","TV" to "hdtv|pdtv|tvrip|telerip",
             "WEB" to "web|web dl|webdl|webrip","DISC" to "bluray|blu ray|brrip|bdrip|dvdrip|dvd").filter { matches(it.second) }.map { it.first }

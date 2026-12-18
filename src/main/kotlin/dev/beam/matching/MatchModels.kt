@@ -4,7 +4,8 @@ import dev.beam.*
 
 
 data class MediaContent(val title:TitleMetadata,val episode:EpisodeMetadata? = null,
-    val seasonEpisodes:List<EpisodeMetadata> = emptyList()) {
+    val seasonEpisodes:List<EpisodeMetadata> = emptyList(),
+    val animeMappings:List<VerifiedAnimeEpisode> = emptyList()) {
     fun matches(request:VideoRequest):Boolean {
         if(title.imdbId!=request.key.imdbId || title.type!=request.key.type)return false
         if(request.key.type=="movie")return episode==null

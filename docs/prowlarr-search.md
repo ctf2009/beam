@@ -1,6 +1,6 @@
 # Prowlarr requests, payloads and limits
 
-Checked against Beam source on 13 December 2026. Credentials and response examples below are illustrative, not live availability evidence.
+Version 0.1.3 reference, checked against Beam source on 18 December 2026. Credentials and response examples below are illustrative, not live availability evidence.
 
 ## Episode and season discovery
 
@@ -13,16 +13,16 @@ GET /addon/BEAM_API_KEY/CONFIGURATION_ID/stream/series/tt0944947:1:2.json
 No request body. Beam authenticates the user and configuration owner. The provider tries its applicable caches first. If discovery is required, Beam resolves Cinemeta metadata and plans episode 1:2 plus season 1. Each plan checks its own `Indexer Cache` entry; a hit skips that Prowlarr call. On both misses:
 
 ```http
-GET /api/v1/search?query=Game+of+Thrones+S01E02&type=search&categories=5000&limit=100
+GET /api/v1/search?query=Game+of+Thrones+S01E02&type=search&categories=5000&indexerIds=2&limit=100
 X-Api-Key: EXAMPLE_PROWLARR_API_KEY
 Accept: application/json
 
-GET /api/v1/search?query=Game+of+Thrones+S01&type=search&categories=5000&limit=100
+GET /api/v1/search?query=Game+of+Thrones+S01&type=search&categories=5000&indexerIds=2&limit=100
 X-Api-Key: EXAMPLE_PROWLARR_API_KEY
 Accept: application/json
 ```
 
-Both have no body. No `indexerIds` are supplied; Prowlarr chooses eligible configured indexers. The two discovery tasks run concurrently by default. Season search and single-season pack playback are implemented.
+Both have no body. ID 2 is illustrative: Beam reads enabled torrent indexers from Prowlarr and issues separate requests for each ID, with a shared concurrency limit. The two discovery tasks run concurrently by default. Season search and single-season pack playback are implemented.
 
 Internal cache keys use the lowercase, encoded planned query:
 
@@ -49,11 +49,11 @@ Encode the query; structured directives are part of that string, not separate JS
 Word-internal movie apostrophes add a sequential spelling variant:
 
 ```http
-GET /api/v1/search?query=A+Bug%27s+Life+1998&type=search&categories=2000&limit=100
-GET /api/v1/search?query=A+Bugs+Life+1998&type=search&categories=2000&limit=100
+GET /api/v1/search?query=A+Bug%27s+Life+1998&type=search&categories=2000&indexerIds=2&limit=100
+GET /api/v1/search?query=A+Bugs+Life+1998&type=search&categories=2000&indexerIds=2&limit=100
 ```
 
-Both responses are interleaved and deduplicated by hash/title, with a combined 100-candidate cap for these movie variants. STRUCTURED variants omit the appended movie year. This is bounded variant searching, not an automatic retry.
+Both responses are interleaved and deduplicated by hash/title, with a combined 100-candidate cap for these movie variants. STRUCTURED variants omit the appended movie year. When every normal variant for an indexer is empty, one category-free movie recovery request is allowed within the same eight-second group budget. See [independent-indexer and anime flow](discovery-recovery-anime.md) for partial-result handling, per-indexer cache keys and verified absolute-number searches.
 
 ## Response and mapping
 

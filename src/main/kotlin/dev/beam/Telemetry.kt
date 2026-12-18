@@ -26,7 +26,7 @@ import java.util.concurrent.TimeUnit
 
 enum class TraceStage(val label: String) {
     PROVIDER_EXECUTION("beam.provider.resolve"), PROVIDER_QUEUE("beam.provider.queue"),
-    STREAM("beam.stream"), AUTH("beam.auth"), METADATA("beam.metadata.resolve"),
+    ANIME_MAPPING("beam.anime.mapping"), STREAM("beam.stream"), AUTH("beam.auth"), METADATA("beam.metadata.resolve"),
     CINEMETA("beam.cinemeta.http"), DISCOVERY("beam.discovery"), PROWLARR("beam.prowlarr.http"),
     PROVIDER_WAIT("beam.premiumize.queue"), PROVIDER_CACHE("beam.premiumize.cache"), PROVIDER_FILES("beam.premiumize.directdl"),
     TORBOX_QUEUE("beam.torbox.queue"), TORBOX_CACHE("beam.torbox.cache"), TORBOX_ATTACH("beam.torbox.attach"),

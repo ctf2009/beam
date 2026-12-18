@@ -18,8 +18,8 @@ interface CandidateDiscovery {
 @Component
 class ProwlarrCandidateDiscovery(private val metadata:MetadataResolver,private val search:DiscoveryService,
     private val configuration:ProwlarrConfiguration,private val cache:ContentCache,
-    private val matchers:ContentMatchers,private val telemetry:BeamTelemetry,private val execution:DiscoveryExecution):CandidateDiscovery {
-    override fun revision()=configuration.revision().toString()
+    private val matchers:ContentMatchers,private val telemetry:BeamTelemetry,private val execution:DiscoveryExecution,private val anime:AnimeMappingResolver?=null):CandidateDiscovery {
+    override fun revision()="discovery-v3:"+configuration.revision().toString()
     override fun discover(request:VideoRequest):ContentCandidates {
         val matcher=matchers.forRequest(request)?:return ContentCandidates("NOT_FOUND")
         val revision=revision()
@@ -27,10 +27,13 @@ class ProwlarrCandidateDiscovery(private val metadata:MetadataResolver,private v
             metadata.resolve(request).also { step.outcome(it.status.name);step.cacheHit(it.cacheHit);telemetry.cacheResult(it.cacheHit) }
         }
         val title=resolved.title?:return ContentCandidates("METADATA_UNAVAILABLE")
-        val content=MediaContent(title,resolved.episode,resolved.seasonEpisodes)
+        val metadataContent=MediaContent(title,resolved.episode,resolved.seasonEpisodes)
+        val content=if(resolved.status==ResolutionStatus.FOUND)anime?.enrich(metadataContent)?:metadataContent else metadataContent
         if(resolved.status!=ResolutionStatus.FOUND || !content.matches(request))return ContentCandidates("METADATA_UNAVAILABLE")
         val query=DiscoveryQuery(request.key.type,title.imdbId,title.title,title.startYear,resolved.episode?.season,resolved.episode?.episode)
-        val queries=if(query.type=="series") listOf(query,query.copy(episode=null)) else listOf(query)
+        val absolute=content.animeMappings.singleOrNull { it.videoId==request.videoId }?.absoluteNumber
+        val queries=if(query.type=="series") listOf(query,query.copy(episode=null))+
+            listOfNotNull(absolute?.let { query.copy(absoluteEpisode=it) }) else listOf(query)
         val results=execution.execute(queries) { q ->
             val plan=(if(configuration.settings().mode==SearchMode.STRUCTURED) ProwlarrStructuredQueryStrategy()
                 else ProwlarrGenericQueryStrategy()).plan(q)
@@ -46,7 +49,11 @@ class ProwlarrCandidateDiscovery(private val metadata:MetadataResolver,private v
                 }.also {
                     if(it.status=="CANDIDATES" && it.complete && it.candidates.isNotEmpty() && revision()==revision)
                         cache.put(key,it,21600,version)
-                }).also { step.outcome(it.status);step.candidates(it.candidates.size);step.mode(it.mode) }
+                }).also {
+                    io.opentelemetry.context.Context.current().get(SearchObservation.KEY)?.discovery?.addAll(
+                        it.attempts.map { attempt -> attempt.copy(cacheHit=existing!=null || attempt.cacheHit) })
+                    step.outcome(it.status);step.candidates(it.candidates.size);step.mode(it.mode)
+                }
             }
         }
         val candidates=results.flatMap { it.candidates }.distinctBy { it.infoHash to it.rawTitle }

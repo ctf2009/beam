@@ -35,7 +35,7 @@ class PlayableStream(val name:String,val description:String,val url:String,val b
 class StreamEntry(val streams:List<PlayableStream>,val packDerived:Boolean=false,val createdAt:Long?=null)
 class StreamResult(val status:StreamStatus,val streams:List<PlayableStream> = emptyList(),val cacheHit:Boolean=false,val packDerived:Boolean=false)
 data class TorrentEntry(val title:TitleMetadata,val candidates:List<ValidatedMedia>,val episode:EpisodeMetadata? = null,
-    val seasonEpisodes:List<EpisodeMetadata> = emptyList())
+    val seasonEpisodes:List<EpisodeMetadata> = emptyList(), val animeMappings:List<VerifiedAnimeEpisode> = emptyList())
 
 /** Beam outcomes, not remote endpoints. Implementations own all upstream steps and content caching.
  * Only verified cached content may be returned; no implementation may start an uncached download.

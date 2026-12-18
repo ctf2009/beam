@@ -21,7 +21,7 @@ data class VideoRequest(val key: MetadataKey, val videoId: String) {
 data class TitleMetadata(val imdbId: String, val type: String, val title: String,
     val startYear: Int?, val endYear: Int?, val source: String, val sourceId: String)
 data class EpisodeMetadata(val videoId: String, val seriesImdbId: String,
-    val season: Int, val episode: Int, val title: String?, val releasedAt: String?)
+    val season: Int, val episode: Int, val title: String?, val releasedAt: String?, val tvdbId:Long? = null)
 /** A transient transport model. The stored parent has no episode collection. */
 data class MetadataSnapshot(val title: TitleMetadata, val episodes: List<EpisodeMetadata>)
 enum class MetadataFailure { NOT_FOUND, UNAVAILABLE, RATE_LIMITED, INVALID_RESPONSE, MISCONFIGURED }

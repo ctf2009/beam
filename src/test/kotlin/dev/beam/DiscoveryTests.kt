@@ -54,6 +54,36 @@ class DiscoveryTests {
         val partial=source.search(query)
         assertEquals("CANDIDATES",partial.status);assertFalse(partial.complete);assertEquals(100,partial.candidates.size)
     }
+    @Test fun movieFallbackRunsOnceAfterEmptyVariantsAndRecordsBothAttempts() {
+        val config=mock(ProwlarrConfiguration::class.java)
+        `when`(config.connection()).thenReturn(ProwlarrConnection(ProwlarrSettings("http://example",true,true,SearchMode.GENERIC),"key"))
+        val requests=mutableListOf<URI>()
+        val search=ProwlarrSearchSource(config,ProwlarrHttp { uri,_ ->
+            requests.add(uri)
+            MetadataHttpResponse(200, (if(uri.rawQuery.contains("categories=")) "[]" else """[{"title":"A Bugs Life 1998 1080p"}]""").toByteArray())
+        })
+        val found=search.search(DiscoveryQuery("movie","tt0120623","A Bug's Life",1998))
+        assertEquals(3,requests.size)
+        assertEquals("CANDIDATES",found.status)
+        assertEquals(listOf(2000,2000,null),found.attempts.map { it.category })
+        assertEquals("CATEGORY_FALLBACK",found.attempts.last().strategy)
+        assertFalse(requests.last().rawQuery.contains("categories="))
+    }
+    @Test fun errorsAndNonEmptyMovieResultsNeverTriggerCategoryRecovery() {
+        for((status,body) in listOf(401 to "",429 to "",503 to "",200 to "{}",200 to """[{"title":"Candidate"}]""")) {
+            val config=mock(ProwlarrConfiguration::class.java)
+            `when`(config.connection()).thenReturn(ProwlarrConnection(ProwlarrSettings("http://example",true,true,SearchMode.GENERIC),"key"))
+            var calls=0
+            val search=ProwlarrSearchSource(config,ProwlarrHttp { _,_ -> calls++;MetadataHttpResponse(status,body.toByteArray()) })
+            search.search(DiscoveryQuery("movie","tt0133093","The Matrix",1999))
+            assertEquals(1,calls)
+        }
+    }
+    @Test fun seriesNeverUsesCategoryFreeRecovery() {
+        val result=source("[]").search(episode)
+        assertEquals(1,result.attempts.size)
+        assertEquals(5000,result.attempts.single().category)
+    }
     private val episode=DiscoveryQuery("series","tt0944947","Game of Thrones",2011,1,2)
     @Test fun strategyFormattingAndSpecials() {
         assertEquals("Game of Thrones S01E02",ProwlarrGenericQueryStrategy().plan(episode).query)
