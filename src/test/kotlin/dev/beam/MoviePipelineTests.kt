@@ -358,6 +358,30 @@ class MoviePipelineTests {
         assertEquals(0,json.readTree(response.contentAsString).path("streams").size())
         assertEquals(0,accounts.store.jdbc.queryForObject("SELECT count(*) FROM content_cache WHERE cache_key LIKE 'beam:user-torrent:%'",Int::class.java))
     }
+    @Test fun absoluteDeadlinePreventsPartialCacheWritesBeforeOuterWaiterCancels() {
+        val(owner,cfg)=config()
+        val completed=java.util.concurrent.CountDownLatch(1)
+        `when`(provider.files(anyString(),eq(a)?:a)).thenAnswer {
+            completed.countDown()
+            ProviderFiles("OK",listOf(ProviderFile("The.Matrix.1999.1080p.BluRay.x264.mkv",1000,"https://cdn.example/ready")))
+        }
+        `when`(provider.files(anyString(),eq(c)?:c)).thenAnswer {
+            assertTrue(completed.await(1,java.util.concurrent.TimeUnit.SECONDS))
+            Thread.sleep(30000)
+            ProviderFiles("UNAVAILABLE")
+        }
+        val playback=PlaybackRequest(request,configs.playbackConfiguration(cfg["id"].toString(),owner.id))
+        val implementation=context.getBean(PremiumizeStreamProvider::class.java)
+        val revision=context.getBean(CandidateDiscovery::class.java).revision()
+        val result=io.opentelemetry.context.Context.current()
+            .with(ProviderDeadline.KEY,System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(1)).makeCurrent().use {
+                // Bypass the outer waiter so expiry is checked even without its cancellation interrupt.
+                org.springframework.test.util.ReflectionTestUtils.invokeMethod<StreamResult>(implementation,"resolveRequest",playback,revision)!!
+            }
+        assertEquals(StreamStatus.TIMEOUT,result.status)
+        assertEquals(0,completed.count)
+        assertEquals(0,accounts.store.jdbc.queryForObject("SELECT count(*) FROM content_cache WHERE cache_key LIKE 'beam:user-torrent:%' OR cache_key LIKE 'beam:torrent:%'",Int::class.java))
+    }
     @Test fun endpointFindsCachedMoviesFiltersAndReusesEncryptedPrivateResults() {
         val (owner,cfg)=config();val path=path(owner,cfg)
         val first=call(path)

@@ -34,10 +34,10 @@ cancelled/unstarted work and short partial-cache writes separately. Repeated
 target checks do not inflate filter/deduplication counters. Existing full-mode
 pack preparation remains; fast mode caches only the requested episode privately.
 
-Validation: 28 movie/series pipeline tests and 24 TorBox pipeline tests pass,
+Validation: 29 movie/series pipeline tests and 24 TorBox pipeline tests pass,
 along with the frontend typecheck/build. Regression coverage includes out-of-order
 completion, cancellation and joining, preference filtering and deduplication,
 pack siblings not satisfying the requested-episode target, private partial-cache
 expiry retrying failed indexers and failed provider calls, configuration changes,
-and no negative-cache writes. These are local automated tests, not a measured
+absolute deadline expiry without a cancellation interrupt, and no negative-cache writes. These are local automated tests, not a measured
 live provider speed guarantee.

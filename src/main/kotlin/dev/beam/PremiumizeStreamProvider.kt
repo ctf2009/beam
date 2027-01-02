@@ -62,6 +62,8 @@ class PremiumizeStreamProvider(private val api:PremiumizeApi,private val discove
         telemetry.contentCount(video.key.type,MovieCount.PROVIDER_FAILED,results.count { it?.providerSucceeded==false }+
             if(batch.targetReached)0 else results.count { it==null })
         telemetry.contentCount(video.key.type,MovieCount.VALIDATED_FILES,validated.size)
+        if((Context.current().get(ProviderDeadline.KEY)?:Long.MAX_VALUE)<=System.nanoTime())
+            return StreamResult(StreamStatus.TIMEOUT)
         if(Thread.currentThread().isInterrupted || !configurations.isCurrent(request.configuration) || discovery.revision()!=revision)
             return StreamResult(StreamStatus.CONFIGURATION_CHANGED)
         val grouped=validated.groupBy { it.content.episode?.videoId?:it.content.title.imdbId }
