@@ -6,9 +6,12 @@ import org.springframework.stereotype.Component
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.Semaphore
 import java.util.concurrent.Executors
+import java.util.concurrent.ExecutorCompletionService
+import java.util.concurrent.Future
 import io.opentelemetry.context.Context
 
 private class CandidateResult(val providerSucceeded:Boolean,val selected:List<MatchedFile> = emptyList())
+private class CandidateBatch(val results:List<CandidateResult?>,val targetReached:Boolean)
 
 /** All Premiumize-specific workflow decisions live here, behind the Beam StreamProvider contract. */
 @Component
@@ -19,8 +22,7 @@ class PremiumizeStreamProvider(private val api:PremiumizeApi,private val discove
     override val id="premiumize"
     private val execution=ProviderExecution(4,telemetry)
     private val slots=Semaphore(4)
-    private val workers=Executors.newVirtualThreadPerTaskExecutor()
-    @jakarta.annotation.PreDestroy fun close() { execution.close();workers.shutdownNow() }
+    @jakarta.annotation.PreDestroy fun close() { execution.close() }
     override fun checkConnection(credential:ProviderCredential)=api.checkConnection(credential.reveal())
 
     override fun resolve(request:PlaybackRequest):StreamResult {
@@ -52,12 +54,13 @@ class PremiumizeStreamProvider(private val api:PremiumizeApi,private val discove
         if(availability.status!="OK")return StreamResult(StreamStatus.fromUpstream(availability.status))
         val cached=eligible.filter { it.infoHash in availability.hashes }.take(20)
         telemetry.contentCount(video.key.type,MovieCount.PROVIDER_CACHED,eligible.count { it.infoHash in availability.hashes })
-        telemetry.contentCount(video.key.type,MovieCount.FILES_REQUESTED,cached.size)
-        val results=resolveFiles(secret,content,cached,matcher)
+        val batch=resolveFiles(secret,content,cached,matcher,request)
+        val results=batch.results
         val validated=results.flatMap { it?.selected?:emptyList() }
         val complete=found.complete && results.all { it?.providerSucceeded==true }
         telemetry.contentCount(video.key.type,MovieCount.FILE_REJECTED,results.count { it?.providerSucceeded==true && it.selected.isEmpty() })
-        telemetry.contentCount(video.key.type,MovieCount.PROVIDER_FAILED,results.count { it?.providerSucceeded!=true })
+        telemetry.contentCount(video.key.type,MovieCount.PROVIDER_FAILED,results.count { it?.providerSucceeded==false }+
+            if(batch.targetReached)0 else results.count { it==null })
         telemetry.contentCount(video.key.type,MovieCount.VALIDATED_FILES,validated.size)
         if(Thread.currentThread().isInterrupted || !configurations.isCurrent(request.configuration) || discovery.revision()!=revision)
             return StreamResult(StreamStatus.CONFIGURATION_CHANGED)
@@ -66,15 +69,24 @@ class PremiumizeStreamProvider(private val api:PremiumizeApi,private val discove
         for((videoId,matches) in grouped) {
             val episodeContent=matches.first().content
             val pairs=matches.map { it.media to (it.file as ProviderFile) }
-            val presented=presentation.present(episodeContent,request.configuration.preferences,pairs)
+            val selected=presentation.present(episodeContent,request.configuration.preferences,pairs)
+            val presented=if(request.configuration.preferences.fastResults)selected.take(request.configuration.preferences.targetStreams) else selected
             if(videoId==video.videoId)streams=presented
-            if(complete) {
+            if(complete && !request.configuration.preferences.fastResults) {
                 val target=VideoRequest.parse(video.key.type,videoId)?:continue
                 val episodeCache=caches.session(id,PlaybackRequest(target,request.configuration),revision,matcher.cacheVersion,policy.linkCacheTtlSeconds)
                 episodeCache.saveContentIfAbsent(episodeContent,pairs.map { it.first })
                 val saved=episodeCache.saveStreamsIfAbsent(presented,matches.any { it.packDerived })
                 if(saved && episodeContent.episode!=null)telemetry.contentCount(video.key.type,MovieCount.EPISODES_PREPARED,1)
             }
+        }
+        // A partial assembly must never become shared discovery evidence. Keep useful
+        // private links briefly, or for their normal TTL when the explicit target is met.
+        if(streams.isNotEmpty() && (!complete || request.configuration.preferences.fastResults)) {
+            val satisfiesTarget=request.configuration.preferences.fastResults && streams.size>=request.configuration.preferences.targetStreams
+            val ttl=if(complete || satisfiesTarget)policy.linkCacheTtlSeconds else minOf(60,policy.linkCacheTtlSeconds)
+            if(cache.saveStreamsIfAbsent(streams,grouped[video.videoId]?.any { it.packDerived }==true,ttl) && !complete && !satisfiesTarget)
+                observe("PREMIUMIZE_PARTIAL_CACHE_WRITE",1)
         }
         // Distinguish upstream failure from a successful search with no valid files.
         val status=when {
@@ -94,15 +106,65 @@ class PremiumizeStreamProvider(private val api:PremiumizeApi,private val discove
         telemetry.contentCount(content.title.type,MovieCount.ELIGIBLE_HASHES,eligible.size)
         return eligible
     }
-    private fun resolveFiles(secret:String,content:MediaContent,candidates:List<ReleaseCandidate>,matcher:ContentMatcher):List<CandidateResult?> {
+    private fun observe(name:String,value:Int)=Context.current().get(SearchObservation.KEY)?.count(name,value)
+    private fun targetMet(request:PlaybackRequest,results:List<CandidateResult?>):Boolean {
+        if(!request.configuration.preferences.fastResults)return false
+        val files=results.flatMap { it?.selected.orEmpty() }.filter {
+            (it.content.episode?.videoId?:it.content.title.imdbId)==request.video.videoId
+        }.map { it.media to it.file }
+        return presentation.select(request.video.key.type,request.configuration.preferences,files,observe=false).size>=request.configuration.preferences.targetStreams
+    }
+    private fun resolveFiles(secret:String,content:MediaContent,candidates:List<ReleaseCandidate>,matcher:ContentMatcher,
+        request:PlaybackRequest):CandidateBatch {
         val context=Context.current()
-        val futures=candidates.map { candidate -> workers.submit<CandidateResult> {
+        val began=System.nanoTime()
+        val deadline=minOf(began+TimeUnit.SECONDS.toNanos(30),context.get(ProviderDeadline.KEY)?:Long.MAX_VALUE)
+        val results=MutableList<CandidateResult?>(candidates.size) { null }
+        var next=0
+        var stopped=false
+        if(request.configuration.preferences.fastResults)observe("TARGET_STREAMS",request.configuration.preferences.targetStreams)
+        // A request-scoped executor joins interrupted tasks before returning. At most
+        // four candidates are admitted; the global slots still bound all requests.
+        Executors.newVirtualThreadPerTaskExecutor().use { workers ->
+            val completions=ExecutorCompletionService<Pair<Int,CandidateResult>>(workers)
+            val pending=mutableSetOf<Future<Pair<Int,CandidateResult>>>()
+            fun submit() {
+                val index=next++;val candidate=candidates[index]
+                pending.add(completions.submit {
+                    index to resolveCandidate(secret,content,candidate,matcher,context)
+                })
+            }
+            repeat(minOf(4,candidates.size)) { submit() }
+            try {
+                while(pending.isNotEmpty()) {
+                    val remaining=deadline-System.nanoTime()
+                    if(remaining<=0)break
+                    val future=completions.poll(remaining,TimeUnit.NANOSECONDS)?:break
+                    pending.remove(future)
+                    val (index,result)=future.get()
+                    results[index]=result
+                    if(targetMet(request,results)) { stopped=true;break }
+                    if(next<candidates.size)submit()
+                }
+            } catch(error:InterruptedException) { Thread.currentThread().interrupt();throw error }
+            finally { pending.forEach { it.cancel(true) } }
+        }
+        if(stopped) {
+            observe("TARGET_REACHED",1)
+            observe("TIME_TO_TARGET_MS",((System.nanoTime()-began)/1_000_000).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+            observe("PREMIUMIZE_UNFINISHED_CANDIDATES",results.count { it==null })
+        }
+        return CandidateBatch(results,stopped)
+    }
+    private fun resolveCandidate(secret:String,content:MediaContent,candidate:ReleaseCandidate,matcher:ContentMatcher,
+        context:Context):CandidateResult = try {
             context.makeCurrent().use {
                 val acquired=telemetry.measure(TraceStage.PROVIDER_WAIT) { step ->
                     slots.tryAcquire(20,TimeUnit.SECONDS).also { step.outcome(if(it) "OK" else "TIMEOUT") }
                 }
-                if(!acquired)return@submit CandidateResult(false)
+                if(!acquired)return@use CandidateResult(false)
                 try {
+                    telemetry.contentCount(content.title.type,MovieCount.FILES_REQUESTED,1)
                     telemetry.measure(TraceStage.PROVIDER_FILES) { step ->
                         val files=api.files(secret,candidate.infoHash!!)
                         step.outcome(files.status)
@@ -112,12 +174,6 @@ class PremiumizeStreamProvider(private val api:PremiumizeApi,private val discove
                     }
                 } finally { slots.release() }
             }
-        } }
-        val deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(30)
-        return try { futures.map { future ->
-            try { future.get((deadline-System.nanoTime()).coerceAtLeast(1),TimeUnit.NANOSECONDS) }
-            catch(error:InterruptedException) { Thread.currentThread().interrupt();throw error }
-            catch(_:Exception) { null }
-        } } finally { futures.filter { !it.isDone }.forEach { it.cancel(true) } }
-    }
+        } catch(error:InterruptedException) { Thread.currentThread().interrupt();CandidateResult(false) }
+        catch(_:Exception) { CandidateResult(false) }
 }

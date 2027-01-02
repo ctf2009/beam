@@ -37,8 +37,9 @@ class ProviderCacheSession internal constructor(private val cache:ContentCache,p
     fun saveContentIfAbsent(content:MediaContent,files:List<ValidatedMedia>):Boolean {
         return files.isNotEmpty() && cache.putIfAbsent(torrentKey,TorrentEntry(content.title,files,content.episode,content.seasonEpisodes,content.animeMappings),TorrentEntry::class.java,86400,sharedVersion)
     }
-    fun saveStreamsIfAbsent(streams:List<PlayableStream>,packDerived:Boolean=false):Boolean {
-        return streams.isNotEmpty() && cache.putIfAbsent(userKey,StreamEntry(streams,packDerived,System.currentTimeMillis()),StreamEntry::class.java,ttl,privateVersion,true)
+    fun saveStreamsIfAbsent(streams:List<PlayableStream>,packDerived:Boolean=false,maxTtlSeconds:Long=ttl):Boolean {
+        require(maxTtlSeconds>0)
+        return streams.isNotEmpty() && cache.putIfAbsent(userKey,StreamEntry(streams,packDerived,System.currentTimeMillis()),StreamEntry::class.java,minOf(ttl,maxTtlSeconds),privateVersion,true)
     }
     fun saveContent(content:MediaContent,files:List<ValidatedMedia>) {
         if(files.isNotEmpty())cache.put(torrentKey,TorrentEntry(content.title,files,content.episode,content.seasonEpisodes,content.animeMappings),86400,sharedVersion)

@@ -16,7 +16,7 @@ Configuration API fields:
 {"fastResults": true, "targetStreams": 3}
 ```
 
-These fields are saved alongside the existing configuration fields. The enabled option is TorBox-only. Targets must be 1–100 and cannot exceed the theoretical total allowed by the resolution filters and per-resolution cap. Changing settings increments the configuration revision.
+These fields are saved alongside the existing configuration fields. Both TorBox and Premiumize support this option; this page describes TorBox's workflow. See [Premiumize fast results](premiumize-fast-results.md) for its separate implementation. Targets must be 1–100 and cannot exceed the theoretical total allowed by the resolution filters and per-resolution cap. Changing settings increments the configuration revision.
 
 TorBox processes bounded candidate chains incrementally: account reconciliation, ready inventory, matching and selected links. Completion of each chain updates the playable result set. Once the target is reached, Beam stops scheduling candidates, cancels and joins remaining owned work, checks the current revision/deadline, caches eligible successes and returns one ordinary Stremio JSON response. There are no detached background jobs or later additions to that response. The credential-wide HTTP limit remains three and the provider request deadline remains unchanged. This does not shorten Prowlarr discovery.
 

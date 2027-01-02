@@ -390,7 +390,7 @@ class TorBoxPipelineTests {
 
     @Test fun fastSettingsAreTorBoxOnlyAndRejectImpossibleTargets() {
         val(a,c)=configuration()
-        assertThrows(ApiError::class.java) { configs.save(a.id,ConfigurationInput("bad","premiumize","key",fastResults=true)) }
+        assertDoesNotThrow { configs.save(a.id,ConfigurationInput("fast premiumize","premiumize","key",fastResults=true)) }
         assertThrows(ApiError::class.java) { configs.save(a.id,ConfigurationInput("bad","torbox","key",excludedResolutions=listOf("2160p","1080p","720p","480p"),maxStreamsPerResolution=1,fastResults=true,targetStreams=2)) }
         configs.save(a.id,ConfigurationInput("fast","torbox",fastResults=true,targetStreams=2),c["id"].toString())
         val updated=configs.playbackConfiguration(c["id"].toString(),a.id)
