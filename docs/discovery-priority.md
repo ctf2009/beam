@@ -1,6 +1,6 @@
 # Bounded hash resolution and Fast results priority
 
-Implemented for 0.1.7. JVM and frontend validation passed; native and deployment acceptance pending.
+Released in [v0.1.7](https://github.com/ctf2009/beam/releases/tag/v0.1.7), source `ac12cd3`. JVM, frontend and isolated native acceptance passed. These checks do not establish compatibility with every client or upstream service.
 
 ![Discovery and Premiumize priority flow](diagrams/discovery-priority.png)
 
@@ -13,3 +13,13 @@ Fast results stops only after enough validated requested-video streams exist. Ra
 ## Verification
 
 Test overlapping identity requests, completion before a slow predecessor, stable final ordering, a two-call global maximum across batches, cancellation and worker joining, retained earlier progress, failed identity retries, preference ordering, cap-aware quality diversity, and unchanged full mode. Run JVM/frontend and native acceptance before release; record real resolution measurements separately from fixture tests.
+
+The release passed 223 JVM tests with zero failures and one skipped, frontend
+typecheck/build, and isolated native persistence/security/TLS/identity-resolution
+checks. The release workflow verifies that the packaged binary matches the tested executable.
+
+Slow indexers or identity lookups can still consume the entire eight-second
+discovery budget. Parallel resolution does not guarantee a shorter response;
+cache warming and changing upstream results must be separated from concurrency
+effects when measuring performance. Fast results remains opt-in and does not
+shorten discovery or the initial provider availability check.

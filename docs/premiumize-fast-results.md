@@ -19,6 +19,14 @@ The normal cache check, cached-only policy and limit of twenty candidate file
 lookups are unchanged. Fast results does not shorten discovery or the initial
 provider cache check, and it does not retry timed-out upstream calls invisibly.
 
+From v0.1.7, fast mode orders cached candidates before admitting those twenty
+lookups. Source/resolution hints compatible with preferences come first, followed
+by higher resolutions in rounds of the configured per-resolution cap. Ties retain
+discovery order. Unknown, conflicting or excluded-looking hints do not remove
+candidates; final file validation and filters remain authoritative. A pack's total
+size is not treated as an episode size. Full-results ordering is unchanged. See
+the [rendered discovery and priority flow](discovery-priority.md).
+
 Successful complete responses retain the configured private link TTL. A fast
 response that meets its target may also retain that TTL because it satisfies
 the configured request. Other nonempty partial responses are cached privately
