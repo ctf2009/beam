@@ -27,6 +27,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 ROOT = pathlib.Path(tempfile.mkdtemp(prefix="beam-native-"))
 ENV = dict(os.environ, BEAM_DATA_DIR=str(ROOT / "data"),
+           BEAM_DISCOVERY_INDEXER_BUDGET_MS="20000",
            BEAM_MASTER_KEY_FILE=str(ROOT / "secrets/master.key"),
            BEAM_PUBLIC_URL="https://localhost:18443", SERVER_PORT="18443",
            SPRING_PROFILES_ACTIVE="direct-tls", BEAM_TLS_DIRECTORY=str(ROOT / "tls"))
