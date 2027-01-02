@@ -1,6 +1,6 @@
 # Bounded hash resolution and Fast results priority
 
-Implemented for 0.1.7. JVM and frontend validation passed; native and deployment acceptance pending.
+Released in [v0.1.7](https://github.com/ctf2009/beam/releases/tag/v0.1.7), source `ac12cd3`. JVM, frontend and native acceptance passed; deployed endpoint checks passed on 2 January 2027. Natural client playback acceptance remains separate.
 
 ![Discovery and Premiumize priority flow](diagrams/discovery-priority.png)
 
@@ -13,3 +13,16 @@ Fast results stops only after enough validated requested-video streams exist. Ra
 ## Verification
 
 Test overlapping identity requests, completion before a slow predecessor, stable final ordering, a two-call global maximum across batches, cancellation and worker joining, retained earlier progress, failed identity retries, preference ordering, cap-aware quality diversity, and unchanged full mode. Run JVM/frontend and native acceptance before release; record real resolution measurements separately from fixture tests.
+
+The release passed 223 JVM tests with zero failures and one skipped, frontend
+typecheck/build, and isolated native persistence/security/TLS/identity-resolution
+checks. The deployed binary hash matched the published executable.
+
+An operational movie probe returned seven Premiumize streams in 10.71 seconds
+and nine TorBox streams in 13.71 seconds. Repeats used private caches in 10–20 ms.
+Premiumize's availability check took 0.403 seconds and all twenty file calls
+succeeded in 0.326–0.917 seconds each. EXT still consumed the eight-second
+discovery budget, so this sample does **not** demonstrate a total latency gain
+over the preceding 10.46-second Premiumize probe. Cache warming and changing
+upstream results also prevent treating those requests as a controlled benchmark.
+Fast results was disabled for these probes and remains an operator preference.
