@@ -8,7 +8,7 @@ font=ImageFont.truetype(font_path,25)
 bold=ImageFont.truetype(bold_path,30)
 d.text((60,30),'beam | bounded discovery and Fast results',font=bold,fill='#18334b')
 rows=[
- ('1. Prowlarr returns candidates','Inline hashes are ready immediately. Download links may still need a hash.'),
+ ('1. Prowlarr search returns; release its search slot','Other indexers can search while these candidates wait for missing hashes.'),
  ('2. Consult Indexer Cache for the hash','A hit reuses the hash. A miss proceeds to a bounded HTTP lookup.'),
  ('3. Two concurrent identity lookups','At most two active HTTP calls globally; up to twenty links admitted per search.'),
  ('4. Publish each completed hash','The owner updates the original candidate position; a slow first result does not block progress.'),

@@ -70,6 +70,35 @@ class IndependentIndexerTests {
             assertTrue(results.all { !it.complete });assertEquals(1,maximum.get());assertEquals(0,active.get())
         }
     }
+    @Test fun stalledIdentitiesDoNotHoldTheOnlySearchSlot() {
+        val config=config()
+        val cache=mock(ContentCache::class.java)
+        val directory=mock(ProwlarrIndexerDirectory::class.java)
+        `when`(directory.list(connection,1)).thenReturn(listOf(SearchIndexer(2,"First"),SearchIndexer(5,"Second")))
+        val identitiesEntered=CountDownLatch(2)
+        val identitiesCancelled=CountDownLatch(2)
+        val searches=AtomicInteger()
+        val resolver=TorrentLinkResolver(TorrentLinkHttp { _,_->
+            identitiesEntered.countDown()
+            try { Thread.sleep(10000);response("unused") }
+            catch(error:InterruptedException) { identitiesCancelled.countDown();throw error }
+        },cache,config)
+        val http=ProwlarrHttp { uri,_->
+            searches.incrementAndGet()
+            val id=if(uri.rawQuery.contains("indexerIds=2"))2 else 5
+            val hash=if(id==2)"a".repeat(40) else "b".repeat(40)
+            response("""[
+                {"title":"The Matrix 1999","infoHash":"$hash"},
+                {"title":"The Matrix 1999 pending","indexerId":$id,"downloadUrl":"http://example/$id/download?link=one"}
+            ]""")
+        }
+        val result=IndependentIndexerSearch(config,directory,ProwlarrSearchSource(config,http,resolver),cache,1500,1).search(query)
+        assertEquals(2,searches.get())
+        assertEquals(0L,identitiesEntered.count)
+        assertTrue(identitiesCancelled.await(2,TimeUnit.SECONDS))
+        assertEquals(setOf("a".repeat(40),"b".repeat(40)),result.candidates.mapNotNull { it.infoHash }.toSet())
+        assertFalse(result.complete)
+    }
     @Test fun directoryFailureDoesNotFallBackToAnUnboundedAggregateCall() {
         var searches=0
         val http=ProwlarrHttp { uri,_->
