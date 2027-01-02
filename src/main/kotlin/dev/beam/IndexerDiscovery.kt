@@ -2,8 +2,7 @@ package dev.beam
 
 import io.opentelemetry.context.Context
 import kotlinx.coroutines.*
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
+import java.util.concurrent.Semaphore
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
 import tools.jackson.databind.json.JsonMapper
@@ -44,7 +43,7 @@ class IndependentIndexerSearch(private val configuration:ProwlarrConfiguration,
     @Value("\${beam.discovery.indexer-concurrency:4}") concurrency:Int=4):SearchSource {
     init { require(budgetMs in 100..10000);require(concurrency in 1..8) }
     // Shared across users and query variants, including directory HTTP requests.
-    private val slots=Semaphore(concurrency)
+    private val slots=Semaphore(concurrency,true)
     override fun search(query:DiscoveryQuery):DiscoveryResult {
         val connection=configuration.connection()?:return DiscoveryResult("NOT_CONFIGURED",complete=false)
         if(!connection.settings.enabled)return DiscoveryResult("DISABLED",complete=false)
@@ -58,26 +57,31 @@ class IndependentIndexerSearch(private val configuration:ProwlarrConfiguration,
         if(remaining<=0)return DiscoveryResult("TIMEOUT",complete=false)
         val finished=try { runBlocking {
             withTimeoutOrNull(minOf(budgetMs,remaining)) {
-                selected=slots.withPermit { runInterruptible(Dispatchers.IO) {
-                    context.makeCurrent().use { directory.list(connection,revision) }
-                } }
+                selected=runInterruptible(Dispatchers.IO) {
+                    slots.acquire()
+                    try { context.makeCurrent().use { directory.list(connection,revision) } }
+                    finally { slots.release() }
+                }
                 supervisorScope {
                     selected.map { indexer -> launch {
                         val waiting=System.nanoTime()
                         try {
-                            slots.withPermit {
-                                val queueMs=(System.nanoTime()-waiting)/1000000.0
-                                val result=runInterruptible(Dispatchers.IO) { context.makeCurrent().use {
-                                    searchIndexer(query,indexer,revision,generation) { progress ->
-                                        completed[indexer.id]=progress.copy(attempts=progress.attempts.map {
-                                            it.copy(indexerId=indexer.id,indexerName=indexer.name,queueMs=queueMs)
-                                        })
-                                    }
-                                } }
-                                completed[indexer.id]=result.copy(attempts=result.attempts.map {
-                                    it.copy(indexerId=indexer.id,indexerName=indexer.name,queueMs=queueMs)
-                                })
-                            }
+                            var queueMs=0.0
+                            val result=runInterruptible(Dispatchers.IO) { context.makeCurrent().use {
+                                searchIndexer(query,indexer,revision,generation,{ operation ->
+                                    val queued=System.nanoTime()
+                                    slots.acquire()
+                                    queueMs+=(System.nanoTime()-queued)/1000000.0
+                                    try { operation() } finally { slots.release() }
+                                }) { progress ->
+                                    completed[indexer.id]=progress.copy(attempts=progress.attempts.map {
+                                        it.copy(indexerId=indexer.id,indexerName=indexer.name,queueMs=queueMs)
+                                    })
+                                }
+                            } }
+                            completed[indexer.id]=result.copy(attempts=result.attempts.map {
+                                it.copy(indexerId=indexer.id,indexerName=indexer.name,queueMs=queueMs)
+                            })
                         } catch(error:CancellationException) { throw error }
                         catch(_:Exception) {
                             val failed=failure(query,indexer,"UNAVAILABLE",waiting)
@@ -109,6 +113,7 @@ class IndependentIndexerSearch(private val configuration:ProwlarrConfiguration,
     }
 
     private fun searchIndexer(query:DiscoveryQuery,indexer:SearchIndexer,revision:Long,generation:Long,
+        searchHttp:SearchHttpAdmission,
         onProgress:(DiscoveryResult)->Unit):DiscoveryResult {
         val key="beam:indexer:prowlarr:individual:${indexer.id}:"+
             URLEncoder.encode(listOf(query.type,query.imdbId,query.title,query.year,query.season,query.episode,query.absoluteEpisode).joinToString("|"),Charsets.UTF_8)
@@ -116,7 +121,7 @@ class IndependentIndexerSearch(private val configuration:ProwlarrConfiguration,
         cache.get(key,DiscoveryResult::class.java,version)?.let { hit ->
             return hit.copy(attempts=hit.attempts.map { it.copy(cacheHit=true) })
         }
-        val result=source.search(query,indexer.id,onProgress)
+        val result=source.search(query,indexer.id,searchHttp,onProgress)
         if(result.complete && result.status=="CANDIDATES" && !Thread.currentThread().isInterrupted)
             cache.commit(generation,{ configuration.revision()==revision }) { cache.put(key,result,21600,version) }
         return result

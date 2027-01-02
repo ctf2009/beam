@@ -23,3 +23,23 @@ discovery budget. Parallel resolution does not guarantee a shorter response;
 cache warming and changing upstream results must be separated from concurrency
 effects when measuring performance. Fast results remains opt-in and does not
 shorten discovery or the initial provider availability check.
+
+## Search slots and identity slots
+
+Independent indexers share four HTTP search slots by default (configurable from one
+to eight). A slot covers a Prowlarr search HTTP call, including its response body.
+Release it before parsing candidates or resolving download links. Directory HTTP
+requests share the same limit; per-indexer cache hits do not acquire a search slot.
+Each title variant or category fallback acquires its own permit.
+
+Missing-hash resolution has its own two-call global limit. A slow detail page must
+not prevent another indexer from starting its search. Both stages remain owned by
+the same eight-second discovery group: cancellation interrupts queued and active
+work, joins identity workers and retains completed progress. Failed or incomplete
+results are not cached as a complete discovery response.
+
+Search history queue time is cumulative time waiting for search admission within
+that indexer's attempt sequence; it does not include waiting for identity slots.
+Attempts contain snapshots of this cumulative value, so do not add them together.
+The regression test uses one search slot and two indexers with stalled identity
+lookups: both searches must run and both inline hashes must survive the deadline.

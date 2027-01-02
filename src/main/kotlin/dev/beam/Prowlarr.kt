@@ -72,16 +72,21 @@ class ProwlarrHttpClient(private val telemetry: BeamTelemetry?): ProwlarrHttp {
     }
 }
 
+fun interface SearchHttpAdmission {
+    fun execute(request: () -> MetadataHttpResponse): MetadataHttpResponse
+}
+
 @Component
 class ProwlarrSearchSource(private val config: ProwlarrConfiguration, private val http: ProwlarrHttp,
     private val torrentLinks:TorrentLinkResolver?=null) {
     private val mapper=JsonMapper.builder().build()
     private val slots=Semaphore(2)
-    fun search(query: DiscoveryQuery, indexerId:Int?=null,onProgress:(DiscoveryResult)->Unit={}): DiscoveryResult {
+    fun search(query: DiscoveryQuery, indexerId:Int?=null,
+        searchHttp:SearchHttpAdmission=SearchHttpAdmission { it() },onProgress:(DiscoveryResult)->Unit={}): DiscoveryResult {
         val variants=discoveryVariants(query)
         val results=mutableListOf<DiscoveryResult>()
         for(variant in variants) {
-            results.add(observedSearch(variant,indexerId=indexerId) { partial ->
+            results.add(observedSearch(variant,indexerId=indexerId,searchHttp=searchHttp) { partial ->
                 onProgress(partial.copy(candidates=interleave(results+partial).take(100),
                     attempts=results.flatMap { it.attempts }+partial.attempts))
             })
@@ -91,7 +96,7 @@ class ProwlarrSearchSource(private val config: ProwlarrConfiguration, private va
         }
         // Exactly one recovery request, only when every normal variant returned an empty array.
         if(query.type=="movie" && results.all { it.status=="EMPTY_UNCONFIRMED" }) {
-            val fallback=observedSearch(query,categoryFree=true,indexerId=indexerId,onProgress=onProgress)
+            val fallback=observedSearch(query,categoryFree=true,indexerId=indexerId,searchHttp=searchHttp,onProgress=onProgress)
             return fallback.copy(attempts=results.flatMap { it.attempts }+fallback.attempts)
         }
         if(results.size==1)return results.single()
@@ -107,11 +112,12 @@ class ProwlarrSearchSource(private val config: ProwlarrConfiguration, private va
         .flatMap { index -> results.mapNotNull { it.candidates.getOrNull(index) } }
         .distinctBy { it.infoHash to it.rawTitle }
     private fun observedSearch(query:DiscoveryQuery,categoryFree:Boolean=false,indexerId:Int?=null,
+        searchHttp:SearchHttpAdmission,
         onProgress:(DiscoveryResult)->Unit={}):DiscoveryResult {
         val started=System.nanoTime()
         val plan=(if(config.connection()?.settings?.mode==SearchMode.STRUCTURED) ProwlarrStructuredQueryStrategy()
             else ProwlarrGenericQueryStrategy()).plan(query)
-        val result=searchSingle(query,categoryFree,indexerId) { partial ->
+        val result=searchSingle(query,categoryFree,indexerId,searchHttp) { partial ->
             onProgress(partial.copy(complete=false,attempts=listOf(DiscoveryAttempt(plan.query,
                 if(categoryFree)null else plan.category,"TORRENT_IDENTITY",partial.status,partial.candidates.size,
                 (System.nanoTime()-started)/1000000.0,indexerId=indexerId))))
@@ -122,6 +128,7 @@ class ProwlarrSearchSource(private val config: ProwlarrConfiguration, private va
         return result.copy(complete=result.complete && result.status in setOf("CANDIDATES","EMPTY_UNCONFIRMED"),attempts=listOf(attempt))
     }
     private fun searchSingle(query: DiscoveryQuery,categoryFree:Boolean,indexerId:Int?,
+        searchHttp:SearchHttpAdmission,
         onProgress:(DiscoveryResult)->Unit): DiscoveryResult {
         val connection=config.connection() ?: return DiscoveryResult("NOT_CONFIGURED")
         if(!connection.settings.enabled) return DiscoveryResult("DISABLED")
@@ -135,7 +142,7 @@ class ProwlarrSearchSource(private val config: ProwlarrConfiguration, private va
             val category=if(categoryFree)"" else "&categories=${plan.category}"
             val selected=indexerId?.let { "&indexerIds=$it" }?:""
             val uri=URI.create(connection.settings.baseUrl+"/api/v1/search?query=$encoded&type=${plan.type}$category$selected&limit=100")
-            val response=http.get(uri,connection.key)
+            val response=searchHttp.execute { http.get(uri,connection.key) }
             if(response.status!=200) return DiscoveryResult(status(response.status),mode=plan.mode,reason=plan.reason)
             val root=runCatching { mapper.readTree(response.bytes) }.getOrNull()
                 ?: return DiscoveryResult("INVALID_RESPONSE",mode=plan.mode)
