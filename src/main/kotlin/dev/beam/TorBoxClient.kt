@@ -115,27 +115,32 @@ class TorBoxClient(private val http:TorBoxHttp,private val budget:TorBoxRateBudg
     override fun accountLookup(secret:String,hashes:Set<String>):TorBoxAccountLookup {
         require(hashes.size<=20 && hashes.all { hashPattern.matches(it) })
         return object:TorBoxAccountLookup {
-            private val lock=java.util.concurrent.locks.ReentrantLock()
-            private val matches=mutableMapOf<String,Result<TorBoxTorrent>>()
+            private val lock=java.util.concurrent.locks.ReentrantLock(true)
+            private val matches=java.util.concurrent.ConcurrentHashMap<String,Result<TorBoxTorrent>>()
             private val seenIds=mutableSetOf<Long>()
             private var page=0
             private var complete=false
             private var failure:String?=null
             override fun find(hash:String):TorBoxTorrent? {
                 require(hash in hashes)
-                try { lock.lockInterruptibly() }
-                catch(_:InterruptedException){Thread.currentThread().interrupt();throw TorBoxFailure("TIMEOUT")}
-                try {
+                while(true) {
                     ProviderDeadline.remainingNanos()
-                    while(hash !in matches && !complete && failure==null) {
+                    // A validated match must not wait behind another candidate's slow page.
+                    matches[hash]?.let { return it.getOrThrow() }
+                    try { lock.lockInterruptibly() }
+                    catch(_:InterruptedException){Thread.currentThread().interrupt();throw TorBoxFailure("TIMEOUT")}
+                    try {
+                        ProviderDeadline.remainingNanos()
+                        matches[hash]?.let { return it.getOrThrow() }
+                        failure?.let { throw TorBoxFailure(it) }
+                        if(complete)return null
                         try { readPage() }
                         catch(error:TorBoxFailure){failure=error.status}
-                    }
-                    matches[hash]?.let { return it.getOrThrow() }
-                    failure?.let { throw TorBoxFailure(it) }
-                    return null
-                } finally { lock.unlock() }
+                    } finally { lock.unlock() }
+                    // Yield the fair cursor lock after every page; waiters can consume matches.
+                }
             }
+
             private fun readPage() {
                 // Never infer absence from a truncated or failed traversal.
                 if(page>=50)throw TorBoxFailure("UNAVAILABLE")
@@ -147,7 +152,7 @@ class TorBoxClient(private val http:TorBoxHttp,private val budget:TorBoxRateBudg
                     val id=nonnegative(row.path("id"))
                     if(!seenIds.add(id))throw TorBoxFailure("UNAVAILABLE")
                     val rowHash=row.path("hash").asText().lowercase(java.util.Locale.ROOT)
-                    if(rowHash in hashes && rowHash !in matches)matches[rowHash]=try {
+                    if(rowHash in hashes && !matches.containsKey(rowHash))matches[rowHash]=try {
                         Result.success(parseInventory(row,id,rowHash))
                     } catch(error:TorBoxFailure) { Result.failure(error) }
                 }

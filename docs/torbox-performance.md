@@ -44,7 +44,9 @@ The scan resumes only when a candidate needs an unseen hash. A short final page
 proves absence; hitting a deadline, malformed response, repeated account ID or the
 50-page / 10,000-row bound does not. Successful matches already seen remain usable
 if a later page fails, while missing hashes share the failure instead of restarting
-the scan. Waiting for the scan lock is interruptible.
+the scan. A matched candidate can read its validated result immediately, even
+while an absent candidate is waiting on a later page. The fair cursor lock is
+released between pages; waiting for that lock is interruptible.
 
 For example, an account containing 1,006 torrents requires six pages (offsets 0,
 200, 400, 600, 800 and 1000), not five pages for every candidate. A hash in the sixth

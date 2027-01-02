@@ -246,4 +246,30 @@ class TorBoxClientTests {
         } finally { release.countDown();pool.shutdownNow() }
     }
 
+    @Test fun firstPageMatchReturnsWhileAbsentCandidateWaitsOnLaterPage() {
+        val secondPageEntered=java.util.concurrent.CountDownLatch(1)
+        val finishSecondPage=java.util.concurrent.CountDownLatch(1)
+        paginatedAccount(201,mapOf(3 to hash))
+        val responder=http.responder!!
+        http.responder={ request ->
+            if(request.uri().query.contains("offset=200&")) {
+                secondPageEntered.countDown()
+                finishSecondPage.await()
+            }
+            responder(request)
+        }
+        val lookup=client.accountLookup(secret,setOf(hash,"b".repeat(40)))
+        val pool=java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            val absent=pool.submit<TorBoxTorrent?> { lookup.find("b".repeat(40)) }
+            assertTrue(secondPageEntered.await(5,java.util.concurrent.TimeUnit.SECONDS))
+            val matched=pool.submit<TorBoxTorrent?> { lookup.find(hash) }
+            assertEquals(3L,matched.get(2,java.util.concurrent.TimeUnit.SECONDS)?.id)
+            assertFalse(absent.isDone)
+            finishSecondPage.countDown()
+            assertNull(absent.get(5,java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(2,http.requests.size)
+        } finally { finishSecondPage.countDown();pool.shutdownNow() }
+    }
+
 }
