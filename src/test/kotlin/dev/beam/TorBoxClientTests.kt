@@ -14,9 +14,10 @@ class TorBoxClientTests {
         var status=200
         var payload=""
         var retryAfter:String?=null
+        var responder:((HttpRequest)->String)?=null
         val requests=mutableListOf<HttpRequest>()
         override fun send(request:HttpRequest):MetadataHttpResponse {
-            requests.add(request);return MetadataHttpResponse(status,payload.toByteArray(),retryAfter=retryAfter)
+            requests.add(request);return MetadataHttpResponse(status,(responder?.invoke(request)?:payload).toByteArray(),retryAfter=retryAfter)
         }
     }
     private val http=Transport()
@@ -100,7 +101,7 @@ class TorBoxClientTests {
         response("["+inventory()+"]");assertEquals(7L,client.findExisting(secret,hash)?.id)
         response("["+(1..200).joinToString(",") { """{"id":$it,"hash":"other"}""" }+"]")
         assertEquals("UNAVAILABLE",assertThrows(TorBoxFailure::class.java){client.findExisting(secret,hash)}.status)
-        assertEquals(6,http.requests.size)
+        assertEquals(3,http.requests.size)
     }
     @Test fun connectivitySeparatesIdentityFromPremiumEntitlementAndHandlesBadResponses() {
         response("""{"id":1,"plan":2,"premium_expires_at":"2099-01-01T00:00:00Z"}""")
@@ -156,6 +157,93 @@ class TorBoxClientTests {
             now+=59_000;assertTrue(second.cached(secret,listOf(hash)).isEmpty())
             assertEquals(2,http.requests.size)
         } finally { telemetry.close() }
+    }
+
+    private fun paginatedAccount(size:Int, matches:Map<Int,String> = emptyMap()) {
+        http.responder={ request ->
+            val offset=Regex("offset=([0-9]+)").find(request.uri().query)!!.groupValues[1].toInt()
+            val rows=(offset until minOf(offset+200,size)).joinToString(",") { index ->
+                matches[index]?.let { target -> inventory().replace("\"id\":7", "\"id\":$index").replace(hash,target) }
+                    ?: """{"id":$index,"hash":"${"f".repeat(40)}"}"""
+            }
+            """{"success":true,"data":[$rows]}"""
+        }
+    }
+    @Test fun sharedLookupFindsBeyondOneThousandAndReadsEachPageOnce() {
+        val second="b".repeat(40);val missing="c".repeat(40)
+        paginatedAccount(1006,mapOf(3 to hash,1005 to second))
+        val lookup=client.accountLookup(secret,setOf(hash,second,missing))
+        assertEquals(3L,lookup.find(hash)?.id)
+        assertEquals(1,http.requests.size)
+        assertEquals(1005L,lookup.find(second)?.id)
+        assertNull(lookup.find(missing))
+        assertEquals(3L,lookup.find(hash)?.id)
+        assertEquals(6,http.requests.size)
+        assertEquals(listOf(0,200,400,600,800,1000),http.requests.map {
+            Regex("offset=([0-9]+)").find(it.uri().query)!!.groupValues[1].toInt()
+        })
+    }
+    @Test fun scanLimitIsMemoizedAndNeverTreatedAsAbsence() {
+        paginatedAccount(10200)
+        val other="b".repeat(40)
+        val lookup=client.accountLookup(secret,setOf(hash,other))
+        assertEquals("UNAVAILABLE",assertThrows(TorBoxFailure::class.java){lookup.find(hash)}.status)
+        assertEquals("UNAVAILABLE",assertThrows(TorBoxFailure::class.java){lookup.find(other)}.status)
+        assertEquals(50,http.requests.size)
+    }
+    @Test fun laterScanFailurePreservesEarlierMatchAndDoesNotRepeatPages() {
+        paginatedAccount(1006,mapOf(3 to hash))
+        val missing="b".repeat(40)
+        val lookup=client.accountLookup(secret,setOf(hash,missing))
+        assertNotNull(lookup.find(hash))
+        http.status=503
+        assertEquals("UNAVAILABLE",assertThrows(TorBoxFailure::class.java){lookup.find(missing)}.status)
+        assertNotNull(lookup.find(hash))
+        assertThrows(TorBoxFailure::class.java){lookup.find(missing)}
+        assertEquals(2,http.requests.size)
+        http.status=200
+        assertNotNull(client.accountLookup(secret,setOf(hash)).find(hash))
+        assertEquals(3,http.requests.size)
+    }
+    @Test fun accountLookupStateNeverCrossesRequestsOrCredentials() {
+        paginatedAccount(1,mapOf(0 to hash))
+        assertNotNull(client.accountLookup(secret,setOf(hash)).find(hash))
+        assertNotNull(client.accountLookup("different-key",setOf(hash)).find(hash))
+        assertNotNull(client.accountLookup(secret,setOf(hash)).find(hash))
+        assertEquals(3,http.requests.size)
+        assertEquals("Bearer different-key",http.requests[1].headers().firstValue("Authorization").get())
+    }
+    @Test fun concurrentCandidatesShareTheSameInventoryTraversal() {
+        val second="b".repeat(40)
+        paginatedAccount(1006,mapOf(1004 to hash,1005 to second))
+        val lookup=client.accountLookup(secret,setOf(hash,second))
+        val pool=java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            val first=pool.submit<TorBoxTorrent?> { lookup.find(hash) }
+            val other=pool.submit<TorBoxTorrent?> { lookup.find(second) }
+            assertEquals(1004L,first.get(5,java.util.concurrent.TimeUnit.SECONDS)?.id)
+            assertEquals(1005L,other.get(5,java.util.concurrent.TimeUnit.SECONDS)?.id)
+            assertEquals(6,http.requests.size)
+        } finally { pool.shutdownNow() }
+    }
+    @Test fun concurrentWorkersSharePagesAndWaitingWorkerCanBeInterrupted() {
+        val entered=java.util.concurrent.CountDownLatch(1)
+        val release=java.util.concurrent.CountDownLatch(1)
+        paginatedAccount(1006,mapOf(1005 to hash))
+        val responder=http.responder!!
+        http.responder={ request -> entered.countDown();release.await();responder(request) }
+        val lookup=client.accountLookup(secret,setOf(hash,"b".repeat(40)))
+        val pool=java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            val first=pool.submit<TorBoxTorrent?> { lookup.find(hash) }
+            assertTrue(entered.await(5,java.util.concurrent.TimeUnit.SECONDS))
+            val waiting=pool.submit<TorBoxTorrent?> { lookup.find("b".repeat(40)) }
+            waiting.cancel(true)
+            release.countDown()
+            assertEquals(1005L,first.get(5,java.util.concurrent.TimeUnit.SECONDS)?.id)
+            assertNull(lookup.find("b".repeat(40)))
+            assertEquals(6,http.requests.size)
+        } finally { release.countDown();pool.shutdownNow() }
     }
 
 }
