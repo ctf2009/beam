@@ -1,6 +1,6 @@
 # Torrent identity resolution
 
-Status: implemented for 0.1.5; deployment acceptance pending.
+Status: identity resolution shipped in 0.1.5; bounded parallel resolution added in 0.1.7.
 
 Some Prowlarr indexers return a download link instead of an inline infohash or
 magnet. EXT resolves these lazily; 1337x exposes magnets on detail pages.
@@ -24,8 +24,12 @@ cancellation interrupts them. Completed candidates are published progressively;
 an unfinished candidate does not discard already resolved candidates. Redirects
 to arbitrary HTTP destinations are not followed and Prowlarr credentials are
 never forwarded to another origin. Raw download URLs never enter candidate JSON,
-logs or shared cache payloads. The initial implementation resolves at most twenty
-missing hashes per indexer search response, in source order.
+logs or shared cache payloads. Beam admits at most twenty missing hashes per
+indexer search response, in source order. Two request-owned workers resolve them
+under a shared two-call limit. Completed hashes publish immediately even if an
+earlier request is slow; the final candidate array retains its original order.
+Cancellation interrupts and joins the owned workers. See
+[discovery and Fast results priority](discovery-priority.md).
 
 Example: Prowlarr returns candidate `Example S01E03` with no hash and a download
 URL. Beam requests that Prowlarr endpoint; it returns `302 Location:

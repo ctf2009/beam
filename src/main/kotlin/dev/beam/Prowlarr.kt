@@ -163,9 +163,10 @@ class ProwlarrSearchSource(private val config: ProwlarrConfiguration, private va
             }
             if(candidates.any { it.infoHash!=null })onProgress(DiscoveryResult("CANDIDATES",candidates.toList(),complete=false))
             var unresolved=pending.size>20
-            for((position,link) in pending.take(20)) {
+            torrentLinks?.resolveBatch(connection,pending.take(20).map { (position,link) ->
+                TorrentIdentityRequest(position,candidates[position].indexerId,link)
+            }) { position,hash ->
                 val candidate=candidates[position]
-                val hash=torrentLinks?.resolve(connection,candidate.indexerId,link)
                 if(hash==null)unresolved=true
                 else {
                     candidates[position]=candidate.copy(infoHash=hash)
