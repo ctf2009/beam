@@ -1,11 +1,14 @@
 """Provider sequences for BookStack: implemented Premiumize, implemented TorBox."""
 from pathlib import Path
+import sys
 from PIL import Image, ImageDraw, ImageFont
 OUT=Path(__file__).resolve().parents[1]/'docs/diagrams'
 F=ImageFont.truetype('C:/Windows/Fonts/segoeui.ttf',25)
 B=ImageFont.truetype('C:/Windows/Fonts/segoeuib.ttf',30)
 T=ImageFont.truetype('C:/Windows/Fonts/segoeuib.ttf',38)
 def render(provider,proposed,steps,name):
+    if len(sys.argv) > 1 and name != sys.argv[1]:
+        return
     height=340+len(steps)*120
     im=Image.new('RGB',(1600,height),'#f5f8fc');d=ImageDraw.Draw(im)
     d.text((45,25),f'beam | {provider} provider sequence',font=T,fill='#18334b')
@@ -49,6 +52,8 @@ render('Premiumize',False,[
 ('send','3. POST /api/transfer/directdl — one cached hash per call','Current credential; up to four file workers and a shared 30-second file budget.'),
 ('reply','4. content[]: file paths, sizes and private links','One torrent may contain a movie, an episode, a pack or unrelated files.'),
 ('note','5. Validate and group files by movie or complete episode ID','Apply preferences, deduplicate, cap per resolution and format stream labels.'),
-('note','6. Complete results populate shared and private caches','Torrent Cache holds references; User Torrent Cache holds encrypted filtered links.'),
-('note','7. Return requested streams and record search history','Validated pack siblings can already have entries for the next request.')
+('note','6. Optional Fast results: count eligible requested-video streams','Target met: cancel and join owned work. Siblings do not count toward the target.'),
+('note','7. Complete results or explicit Fast target: normal private TTL','Shared Torrent Cache requires complete evidence; it never stores private URLs.'),
+('note','8. Positive incomplete results: encrypted private cache for at most 60 seconds','No shared assembled write; retry after expiry. Empty results and failures are never cached.'),
+('note','9. Return requested streams and record search history','Availability latency remains upstream. The normal path may prepare validated pack siblings.')
 ], 'premiumize-provider-sequence.png')
