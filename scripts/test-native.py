@@ -254,6 +254,7 @@ try:
         def do_GET(self):
             assert self.headers.get("X-Api-Key") == "fixture-key"
             if self.path.startswith("/7/download"):
+                time.sleep(4.25)  # Paced valid response must survive the former four-second cutoff.
                 self.send_response(302)
                 self.send_header("Location", "magnet:?xt=urn:btih:" + "b" * 40)
                 self.end_headers()
@@ -279,7 +280,7 @@ try:
         identities = db.execute("SELECT cache_key,payload FROM content_cache WHERE cache_key LIKE 'beam:indexer:prowlarr:identity:%'").fetchall()
         assert identities and all(json.loads(row[1]) == "b" * 40 for row in identities)
         assert "fixture-key" not in str(identities) and "/download" not in str(identities)
-        check("native torrent-link redirect resolution and credential-free identity cache")
+        check("native paced torrent-link resolution and credential-free identity cache")
     finally:
         fixture.shutdown()
         fixture.server_close()
