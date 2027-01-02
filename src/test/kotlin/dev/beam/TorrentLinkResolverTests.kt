@@ -7,6 +7,9 @@ import java.security.MessageDigest
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import java.net.URI
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class TorrentLinkResolverTests {
     private val base="https://prowlarr.example/base"
@@ -68,9 +71,11 @@ class TorrentLinkResolverTests {
         val connection=ProwlarrConnection(ProwlarrSettings(base,true,true,SearchMode.GENERIC),"key")
         `when`(config.connection()).thenReturn(connection)
         val hash="0123456789abcdef0123456789abcdef01234567"
-        var calls=0
-        val resolver=TorrentLinkResolver(TorrentLinkHttp { _,_ ->
-            if(++calls==2)throw InterruptedException()
+        val published=CountDownLatch(1)
+        val resolver=TorrentLinkResolver(TorrentLinkHttp { uri,_ ->
+            if(uri.rawQuery.contains("two")) {
+                check(published.await(3,TimeUnit.SECONDS));throw InterruptedException()
+            }
             MetadataHttpResponse(302,byteArrayOf(),"magnet:?xt=urn:btih:$hash")
         },cache,config)
         val rows="""[
@@ -82,7 +87,10 @@ class TorrentLinkResolverTests {
         val progress=mutableListOf<DiscoveryResult>()
         try {
             assertThrows(InterruptedException::class.java) {
-                source.search(DiscoveryQuery("series","tt1234567","Example",2020,1,1),7) { progress.add(it) }
+                source.search(DiscoveryQuery("series","tt1234567","Example",2020,1,1),7) {
+                    progress.add(it)
+                    if(it.candidates.count { c -> c.infoHash!=null }==2)published.countDown()
+                }
             }
             assertEquals(1,progress.first().candidates.count { it.infoHash!=null })
             assertEquals(2,progress.last().candidates.count { it.infoHash!=null })
@@ -99,6 +107,49 @@ class TorrentLinkResolverTests {
         assertEquals("CANDIDATES",result.status)
         assertFalse(result.complete)
         assertNull(result.candidates.single().infoHash)
+    }
+    @Test fun laterHashPublishesBeforeSlowFirstHashWhileFinalOrderIsStable() {
+        val config=mock(ProwlarrConfiguration::class.java);val cache=mock(ContentCache::class.java)
+        val connection=ProwlarrConnection(ProwlarrSettings(base,true,true,SearchMode.GENERIC),"key")
+        `when`(config.connection()).thenReturn(connection)
+        val secondPublished=CountDownLatch(1)
+        val resolver=TorrentLinkResolver(TorrentLinkHttp { uri,_ ->
+            val first=uri.rawQuery.contains("one")
+            if(first)check(secondPublished.await(3,TimeUnit.SECONDS))
+            MetadataHttpResponse(302,byteArrayOf(),"magnet:?xt=urn:btih:"+(if(first)"a" else "b").repeat(40))
+        },cache,config)
+        val rows="""[{"title":"First","indexerId":7,"downloadUrl":"$base/7/download?link=one"},
+            {"title":"Second","indexerId":7,"downloadUrl":"$base/7/download?link=two"}]"""
+        val source=ProwlarrSearchSource(config,ProwlarrHttp { _,_ -> MetadataHttpResponse(200,rows.toByteArray()) },resolver)
+        val result=source.search(DiscoveryQuery("movie","tt1234567","Example",2020),7) {
+            if(it.candidates[1].infoHash!=null)secondPublished.countDown()
+        }
+        assertTrue(result.complete)
+        assertEquals(listOf("a".repeat(40),"b".repeat(40)),result.candidates.map { it.infoHash })
+    }
+    @Test fun batchesShareTwoHttpSlotsAndCancellationJoinsEveryWorker() {
+        val config=mock(ProwlarrConfiguration::class.java);val cache=mock(ContentCache::class.java)
+        val connection=ProwlarrConnection(ProwlarrSettings(base,true,true,SearchMode.GENERIC),"key")
+        val entered=CountDownLatch(2);val release=CountDownLatch(1)
+        val active=AtomicInteger();val peak=AtomicInteger();val cancelled=CountDownLatch(2)
+        val resolver=TorrentLinkResolver(TorrentLinkHttp { _,_ ->
+            val n=active.incrementAndGet();peak.accumulateAndGet(n,::maxOf);entered.countDown()
+            try { release.await();MetadataHttpResponse(503,byteArrayOf()) }
+            finally { active.decrementAndGet() }
+        },cache,config)
+        val parents=(0..1).map { batch -> Thread {
+            try { resolver.resolveBatch(connection,(0..3).map {
+                TorrentIdentityRequest(it,7,"$base/7/download?link=$batch-$it")
+            }) { _,_ -> fail("Cancelled work must not publish") } }
+            catch(_:InterruptedException) { cancelled.countDown() }
+        }.also { it.start() } }
+        try {
+            assertTrue(entered.await(3,TimeUnit.SECONDS));assertEquals(2,active.get())
+            parents.forEach { it.interrupt() };parents.forEach { it.join(3000) }
+            assertTrue(parents.none { it.isAlive });assertEquals(0,active.get())
+            assertEquals(2,peak.get());assertEquals(0L,cancelled.count)
+            assertTrue(mockingDetails(cache).invocations.none { it.method.name == "put" })
+        } finally { release.countDown();parents.forEach { it.interrupt();it.join(3000) } }
     }
     @Test fun cancelledSecondSpellingRetainsItsInlineHashDespiteFullFirstSpelling() {
         val config=mock(ProwlarrConfiguration::class.java);val cache=mock(ContentCache::class.java)

@@ -9,6 +9,13 @@ import java.net.http.HttpResponse
 import java.security.MessageDigest
 import java.time.Duration
 import java.util.concurrent.Semaphore
+import java.util.concurrent.Executors
+import java.util.concurrent.ExecutorCompletionService
+import java.util.concurrent.Future
+import java.util.concurrent.ExecutionException
+import io.opentelemetry.context.Context
+
+class TorrentIdentityRequest(val candidateIndex:Int,val indexerId:Int?,val downloadUrl:String)
 
 fun interface TorrentLinkHttp { fun get(uri:URI,key:String):MetadataHttpResponse }
 
@@ -27,7 +34,43 @@ class TorrentLinkHttpClient:TorrentLinkHttp {
 @Component
 class TorrentLinkResolver(private val http:TorrentLinkHttp,private val cache:ContentCache,
     private val configuration:ProwlarrConfiguration) {
-    private val slots=Semaphore(2)
+    private val slots=Semaphore(2,true)
+    /** Only the owning thread publishes progress; workers never mutate candidate lists. */
+    fun resolveBatch(connection:ProwlarrConnection,requests:List<TorrentIdentityRequest>,
+        onResolved:(Int,String?)->Unit) {
+        require(requests.size<=20)
+        val context=Context.current()
+        Executors.newVirtualThreadPerTaskExecutor().use { workers ->
+            val completions=ExecutorCompletionService<Pair<Int,String?>>(workers)
+            val pending=mutableSetOf<Future<Pair<Int,String?>>>()
+            var next=0
+            fun submit() {
+                val request=requests[next++]
+                pending.add(completions.submit {
+                    context.makeCurrent().use {
+                        request.candidateIndex to resolve(connection,request.indexerId,request.downloadUrl)
+                    }
+                })
+            }
+            repeat(minOf(2,requests.size)) { submit() }
+            try {
+                while(pending.isNotEmpty()) {
+                    if(Thread.currentThread().isInterrupted)throw InterruptedException()
+                    val future=completions.take()
+                    pending.remove(future)
+                    val result=try { future.get() } catch(error:ExecutionException) {
+                        if(error.cause is InterruptedException)throw InterruptedException()
+                        throw error
+                    }
+                    onResolved(result.first,result.second)
+                    if(next<requests.size)submit()
+                }
+            } catch(interrupted:InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw interrupted
+            } finally { pending.forEach { it.cancel(true) } }
+        }
+    }
     fun resolve(connection:ProwlarrConnection,indexerId:Int?,downloadUrl:String):String? {
         val uri=reference(connection.settings.baseUrl,indexerId,downloadUrl)?:return null
         val revision=configuration.revision()

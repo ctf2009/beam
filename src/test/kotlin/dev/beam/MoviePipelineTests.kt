@@ -89,7 +89,7 @@ class MoviePipelineTests {
     @Test fun premiumizeFastModeConsumesCompletionsAndCancelsSlowWorkBeforeSchedulingMore() {
         val hashes=(1..8).map { it.toString().padStart(40,'0') }
         `when`(http.get(any(java.net.URI::class.java)?:java.net.URI("http://example"),anyString())).thenReturn(response(
-            hashes.mapIndexed { i,h -> """{"title":"The.Matrix.1999.${if(i==4) "720p" else "1080p"}.BluRay.x264-G$i","infoHash":"$h"}""" }.joinToString(",","[","]")))
+            hashes.mapIndexed { i,h -> """{"title":"The.Matrix.1999.1080p.BluRay.x264-G$i","infoHash":"$h"}""" }.joinToString(",","[","]")))
         `when`(provider.cached(anyString(),anyList())).thenReturn(CacheAvailability("OK",hashes.toSet()))
         val slowStarted=java.util.concurrent.CountDownLatch(3)
         val interrupted=java.util.concurrent.atomic.AtomicInteger()
@@ -118,6 +118,23 @@ class MoviePipelineTests {
         val first=entries.filterIsInstance<SearchHistoryEntry>().first { !it.cacheHit }
         assertEquals(1,first.counts["TARGET_REACHED"])
         assertEquals(0,first.counts["PROVIDER_FAILED"])
+    }
+    @Test fun fastPriorityAdmitsEligibleQualityBeyondOriginalTwentyCandidateWindow() {
+        val hashes=(1..21).map { it.toString().padStart(40,'0') }
+        `when`(http.get(any(java.net.URI::class.java)?:java.net.URI("http://example"),anyString())).thenReturn(response(
+            hashes.mapIndexed { i,h -> """{"title":"The.Matrix.1999.${if(i==20) "2160p" else "720p"}.WEB.x264","infoHash":"$h"}""" }.joinToString(",","[","]")))
+        `when`(provider.cached(anyString(),anyList())).thenReturn(CacheAvailability("OK",hashes.toSet()))
+        `when`(provider.files(anyString(),anyString())).thenReturn(ProviderFiles("OK"))
+        `when`(provider.files(anyString(),eq(hashes.last())?:hashes.last())).thenReturn(ProviderFiles("OK",
+            listOf(ProviderFile("The.Matrix.1999.2160p.WEB.x264.mkv",1000,"https://cdn.example/preferred"))))
+        val(owner,cfg)=config()
+        configs.save(owner.id,ConfigurationInput("preferred","premiumize",maxFileSizeBytes=2000,
+            excludedResolutions=listOf("720p"),fastResults=true,targetStreams=1),cfg["id"].toString())
+        val response=call(path(owner,cfg))
+        assertEquals(1,json.readTree(response.contentAsString).path("streams").size())
+        assertTrue(response.contentAsString.contains("preferred"))
+        verify(provider).files(anyString(),eq(hashes.last())?:hashes.last())
+        assertEquals(0,accounts.store.jdbc.queryForObject("SELECT count(*) FROM content_cache WHERE cache_key LIKE 'beam:torrent:%'",Int::class.java))
     }
     @Test fun premiumizeFastTargetCountsOnlyUniquePreferenceEligibleStreams() {
         val hashes=(1..5).map { it.toString().padStart(40,'0') }

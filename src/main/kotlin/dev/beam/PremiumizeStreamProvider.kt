@@ -52,7 +52,8 @@ class PremiumizeStreamProvider(private val api:PremiumizeApi,private val discove
             api.cached(secret,eligible.map { it.infoHash!! }).also { step.outcome(it.status);step.candidates(it.hashes.size) }
         }
         if(availability.status!="OK")return StreamResult(StreamStatus.fromUpstream(availability.status))
-        val cached=eligible.filter { it.infoHash in availability.hashes }.take(20)
+        val cached=CandidatePriority.order(eligible.filter { it.infoHash in availability.hashes },
+            request.configuration.preferences).take(20)
         telemetry.contentCount(video.key.type,MovieCount.PROVIDER_CACHED,eligible.count { it.infoHash in availability.hashes })
         val batch=resolveFiles(secret,content,cached,matcher,request)
         val results=batch.results
