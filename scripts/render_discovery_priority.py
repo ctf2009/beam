@@ -2,12 +2,14 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 root=Path(__file__).resolve().parents[1]
 im=Image.new('RGB',(1500,1420),'#f5f8fc');d=ImageDraw.Draw(im)
-font=ImageFont.truetype('C:/Windows/Fonts/segoeui.ttf',25)
-bold=ImageFont.truetype('C:/Windows/Fonts/segoeuib.ttf',30)
+font_path=next(path for path in ('C:/Windows/Fonts/segoeui.ttf','/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf') if Path(path).exists())
+bold_path=next(path for path in ('C:/Windows/Fonts/segoeuib.ttf','/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf') if Path(path).exists())
+font=ImageFont.truetype(font_path,25)
+bold=ImageFont.truetype(bold_path,30)
 d.text((60,30),'beam | bounded discovery and Fast results',font=bold,fill='#18334b')
 rows=[
  ('1. Prowlarr returns candidates','Inline hashes are ready immediately. Download links may still need a hash.'),
- ('2. Consult the torrent-identity cache','A hit reuses the hash. A miss proceeds to a bounded HTTP lookup.'),
+ ('2. Consult Indexer Cache for the hash','A hit reuses the hash. A miss proceeds to a bounded HTTP lookup.'),
  ('3. Two concurrent identity lookups','At most two active HTTP calls globally; up to twenty links admitted per search.'),
  ('4. Publish each completed hash','The owner updates the original candidate position; a slow first result does not block progress.'),
  ('5. Premiumize checks cached availability','One batched check. Only cached hashes proceed to file resolution.'),
