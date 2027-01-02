@@ -24,7 +24,9 @@ class TorrentLinkHttpClient:TorrentLinkHttp {
     private val client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3))
         .followRedirects(HttpClient.Redirect.NEVER).build()
     override fun get(uri:URI,key:String):MetadataHttpResponse {
-        val request=HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(4))
+        // Two paced Prowlarr requests can consume four seconds before network overhead.
+        // The discovery owner still enforces its overall deadline and interrupts this call.
+        val request=HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(6))
             .header("X-Api-Key",key).GET().build()
         val response=client.send(request,HttpResponse.BodyHandler { LimitedBody(4*1024*1024) })
         return MetadataHttpResponse(response.statusCode(),response.body(),response.headers().firstValue("location").orElse(null))

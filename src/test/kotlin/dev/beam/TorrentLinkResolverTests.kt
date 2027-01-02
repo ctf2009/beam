@@ -10,9 +10,42 @@ import java.net.URI
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 class TorrentLinkResolverTests {
     private val base="https://prowlarr.example/base"
+    @Test fun pacedResponseCanCompleteBeyondFourSeconds() {
+        val server=HttpServer.create(InetSocketAddress("127.0.0.1",0),0)
+        server.createContext("/7/download") { exchange ->
+            Thread.sleep(4250)
+            exchange.responseHeaders.add("Location","magnet:?xt=urn:btih:"+"a".repeat(40))
+            exchange.sendResponseHeaders(302,-1);exchange.close()
+        }
+        server.start()
+        try {
+            val response=TorrentLinkHttpClient().get(URI("http://127.0.0.1:${server.address.port}/7/download?link=paced"),"key")
+            assertEquals(302,response.status)
+        } finally { server.stop(0) }
+    }
+    @Test fun transportCancellationDoesNotWaitForItsHttpTimeout() {
+        val entered=CountDownLatch(1);val release=CountDownLatch(1)
+        val server=HttpServer.create(InetSocketAddress("127.0.0.1",0),0)
+        server.createContext("/7/download") { exchange ->
+            entered.countDown();release.await(10,TimeUnit.SECONDS);exchange.close()
+        }
+        server.start()
+        val failure=AtomicReference<Throwable?>()
+        val worker=Thread {
+            try { TorrentLinkHttpClient().get(URI("http://127.0.0.1:${server.address.port}/7/download?link=blocked"),"key") }
+            catch(error:Throwable) { failure.set(error) }
+        }
+        try {
+            worker.start();assertTrue(entered.await(3,TimeUnit.SECONDS))
+            worker.interrupt();worker.join(2000)
+            assertFalse(worker.isAlive)
+            assertInstanceOf(InterruptedException::class.java,failure.get())
+        } finally { release.countDown();worker.interrupt();worker.join(2000);server.stop(0) }
+    }
     @Test fun transportReturnsMagnetRedirectWithoutFollowingIt() {
         val server=HttpServer.create(InetSocketAddress("127.0.0.1",0),0)
         val hash="a".repeat(40)

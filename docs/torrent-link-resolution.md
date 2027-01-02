@@ -31,6 +31,13 @@ earlier request is slow; the final candidate array retains its original order.
 Cancellation interrupts and joins the owned workers. See
 [discovery and Fast results priority](discovery-priority.md).
 
+From v0.1.8, HTTP resolution allows six seconds per call. Prowlarr can pace
+requests two seconds apart, so two in-flight calls may reach the former
+four-second cutoff before a valid response arrives. The enclosing discovery
+group still has its eight-second budget and cancels outstanding requests.
+This changes the per-call allowance, not the overall request deadline or
+concurrency limit.
+
 Example: Prowlarr returns candidate `Example S01E03` with no hash and a download
 URL. Beam requests that Prowlarr endpoint; it returns `302 Location:
 magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567`. Beam stores only the
