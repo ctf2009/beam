@@ -41,7 +41,7 @@ class IndependentIndexerSearch(private val configuration:ProwlarrConfiguration,
     private val cache:ContentCache,
     @Value("\${beam.discovery.indexer-budget-ms:8000}") private val budgetMs:Long=8000,
     @Value("\${beam.discovery.indexer-concurrency:4}") concurrency:Int=4):SearchSource {
-    init { require(budgetMs in 100..10000);require(concurrency in 1..8) }
+    init { require(budgetMs in 100..20000);require(concurrency in 1..8) }
     // Shared across users and query variants, including directory HTTP requests.
     private val slots=Semaphore(concurrency,true)
     override fun search(query:DiscoveryQuery):DiscoveryResult {

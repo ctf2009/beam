@@ -194,7 +194,7 @@ Both are independent GET requests with no body. Suppose indexer 2 returns candid
 7. Preserve incomplete-discovery status through matching. If all retained candidates are rejected while another indexer failed, both providers return UNAVAILABLE rather than NOT_FOUND. If streams are found, return FOUND with INCOMPLETE_DISCOVERY recorded in history.
 8. Record indexer name/ID, query, category, queue time for acquired work, attempt duration, outcome, cache hit and returned count. Timeouts are group-level observations; their duration can include queueing and is not claimed to be HTTP-only time. History retains up to 100 attempts per request.
 
-Configuration: `beam.discovery.indexer-budget-ms=8000` (100?10000 ms) and `beam.discovery.indexer-concurrency=4` (1?8). A directory failure returns UNAVAILABLE; a directory timeout returns TIMEOUT. Beam does not fall back to an aggregate HTTP call. Only enabled torrent indexers are selected; Usenet is excluded. Directory parsing is bounded to 256 records and 64 selected indexers.
+Configuration: `beam.discovery.indexer-budget-ms=8000` (100?20000 ms) and `beam.discovery.indexer-concurrency=4` (1?8). A directory failure returns UNAVAILABLE; a directory timeout returns TIMEOUT. Beam does not fall back to an aggregate HTTP call. Only enabled torrent indexers are selected; Usenet is excluded. Directory parsing is bounded to 256 records and 64 selected indexers.
 
 Per-indexer key example (URL encoding shown): `beam:indexer:prowlarr:individual:2:movie%7Ctt0133093%7CThe+Matrix%7C1999%7Cnull%7Cnull%7Cnull`. Version: `independent-v1:CONNECTION_REVISION`. The key encodes media type, IMDb ID, title, year, season, episode and absolute number. It contains no credentials. A failed indexer has no result cache entry, so it is retried while healthy cached results are reused.
 
@@ -203,3 +203,16 @@ Tests cover fast candidates plus a stalled indexer, all failures, all empty, rej
 Limitation: Beam waits until all selected work finishes or the group deadline expires before provider resolution. It does not yet stream candidates into provider checks as they arrive. Under sustained load, queued searches may time out before executing; increasing concurrency can overload Prowlarr/FlareSolverr.
 
 Version 0.1.4 corrects a v0.1.3 telemetry allow-list defect that prevented regular series discovery when anime mapping was enabled. Regression checks now exercise the real resolver and metrics on the JVM, plus cached mapping enrichment in the native executable. v0.1.3 should not be installed.
+
+### Increasing the discovery allowance
+
+The default indexer-group budget is eight seconds. Set
+`BEAM_DISCOVERY_INDEXER_BUDGET_MS=20000` to allow up to twenty seconds for
+independent indexer searches and missing-hash resolution. Supported values are
+100?20000 milliseconds. Restart the application after changing the setting.
+A completed group returns sooner; this is a maximum, not a mandatory wait.
+The enclosing discovery deadline (30 seconds by default, including queue time)
+and provider request deadline still apply. Search and identity concurrency,
+per-call HTTP timeouts, cancellation and full-results preferences are unchanged.
+A longer budget does not guarantee that a particular indexer returns usable
+hashes or that its releases are cached by a provider.

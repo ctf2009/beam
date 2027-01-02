@@ -20,6 +20,20 @@ class IndependentIndexerTests {
         `when`(directory.list(connection,1)).thenReturn(listOf(SearchIndexer(2,"Fast"),SearchIndexer(5,"Slow")))
         return IndependentIndexerSearch(config,directory,ProwlarrSearchSource(config,http),mock(ContentCache::class.java),budget,parallelism)
     }
+    @Test fun twentySecondBudgetStillRespectsTheOuterDeadline() {
+        val started=System.nanoTime()
+        val context=io.opentelemetry.context.Context.current().with(DiscoveryDeadline.KEY,
+            started+TimeUnit.MILLISECONDS.toNanos(600))
+        val result=context.makeCurrent().use {
+            search(ProwlarrHttp { _,_->Thread.sleep(10000);response("[]") },20000).search(query)
+        }
+        assertFalse(result.complete)
+        assertEquals("TIMEOUT",result.status)
+        assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-started)<3000)
+        assertThrows(IllegalArgumentException::class.java) {
+            search(ProwlarrHttp { _,_->response("[]") },20001)
+        }
+    }
     @Test fun completedCandidatesSurviveSlowIndexerAndCancellationStopsItsWorker() {
         val cancelled=CountDownLatch(1)
         val result=search(ProwlarrHttp { uri,_ ->
