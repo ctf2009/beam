@@ -1,6 +1,6 @@
 # TorBox execution and account inventory reuse
 
-Current as of [v0.1.2](https://github.com/ctf2009/beam/releases/tag/v0.1.2). TorBox processes bounded candidate chains incrementally: account reconciliation, validated inventory, matching and requested-file links. One candidate may resolve links while another is still fetching inventory. The collector applies ranking, deduplication and caps to collected results.
+The implementation below includes request-local shared inventory traversal; release and live verification are tracked separately. TorBox processes bounded candidate chains incrementally: account reconciliation, validated inventory, matching and requested-file links. One candidate may resolve links while another is still fetching inventory. The collector applies ranking, deduplication and caps to collected results.
 
 [Fast results and partial recovery](torbox-fast-results.md) describes the opt-in target and encrypted cache state. With Fast results off, all admitted requested-episode chains settle before optional sibling links use the remaining budget. Fast mode resolves requested links only and cancels/joins remaining work when its target is satisfied.
 
@@ -34,10 +34,36 @@ directly. It does **not** immediately fetch the same torrent again by ID.
 | Attachment returns conflict | Reconcile once through a new account scan; reuse the validated matching entry |
 
 A not-ready or malformed matching row is a candidate failure, **not proof of
-absence** and not permission to attach again. A scan is bounded to five pages of
-200 torrents; reaching the bound without proving absence still fails safely.
-Each candidate currently performs its own scan. Sharing one account scan across
-all candidates is separate work; there is no new cross-request inventory cache.
+absence** and not permission to attach again.
+
+Each playback resolution creates one lazy account lookup for its admitted cached
+hashes. Candidate workers share its cursor and matching rows: each account page is
+read at most once, then discarded except for validated matching inventories and
+account IDs retained to detect repeated pages.
+The scan resumes only when a candidate needs an unseen hash. A short final page
+proves absence; hitting a deadline, malformed response, repeated account ID or the
+50-page / 10,000-row bound does not. Successful matches already seen remain usable
+if a later page fails, while missing hashes share the failure instead of restarting
+the scan. A matched candidate can read its validated result immediately, even
+while an absent candidate is waiting on a later page. The fair cursor lock is
+released between pages; waiting for that lock is interruptible.
+
+For example, an account containing 1,006 torrents requires six pages (offsets 0,
+200, 400, 600, 800 and 1000), not five pages for every candidate. A hash in the sixth
+page can be returned; an absent hash is only attached after that six-row final
+page establishes completion. The previous 1,000-row ceiling rejected all absent
+hashes once an account grew past that size.
+
+The lookup belongs only to the current provider request and credential. It is not
+persisted or shared across users/configurations, and it retains no download URLs.
+A failed scan is memoized for this request only; a later request can retry. An
+attachment conflict uses a new authoritative scan. Existing encrypted account-ID
+mappings still bypass account listing, and matching list rows still avoid redundant
+ID-specific inventory calls. There is no cross-request inventory cache.
+
+Implementation verification: regression tests cover more than 1,000 rows, multiple
+candidate workers sharing pages, incomplete/repeated-page refusal, account isolation,
+and recovery after a failed request. Live acceptance is recorded separately.
 
 The account/hash lock is acquired before any HTTP permit and remains narrow to
 reconciliation. No worker holds an HTTP permit while waiting for that lock.

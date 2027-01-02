@@ -62,6 +62,10 @@ class TorBoxPipelineTests {
             listOf(ReleaseCandidate("test",null,"The.Matrix.1999.1080p.BluRay.x264",1000,hash))))
         `when`(api.cached(anyString(),anyList())).thenReturn(setOf(hash))
         `when`(api.findExisting(anyString(),anyString())).thenReturn(null)
+        `when`(api.accountLookup(anyString(),anySet())).thenAnswer { call ->
+            val secret=call.arguments[0] as String
+            TorBoxAccountLookup { candidate -> api.findExisting(secret,candidate) }
+        }
         `when`(api.attachCached(anyString(),anyString())).thenReturn(42L)
         `when`(api.inventory(anyString(),anyLong(),anyString())).thenReturn(TorBoxTorrent(42,hash,
             listOf(TorBoxFile(7,"The.Matrix.1999.1080p.BluRay.x264.mkv",1000))))
@@ -255,6 +259,7 @@ class TorBoxPipelineTests {
         val next=call(path(a,c))
         assertEquals("HIT",next.getHeader("X-Beam-User-Cache"))
         assertEquals(first.contentAsString,next.contentAsString)
+        verify(api,times(1)).accountLookup("alice-key",hashes.toSet())
     }
 
     @Test fun configurationChangeDuringLinksSuppressesFinalStreamsAndCacheWrites() {
@@ -385,7 +390,7 @@ class TorBoxPipelineTests {
 
     @Test fun fastSettingsAreTorBoxOnlyAndRejectImpossibleTargets() {
         val(a,c)=configuration()
-        assertThrows(ApiError::class.java) { configs.save(a.id,ConfigurationInput("bad","premiumize","key",fastResults=true)) }
+        assertDoesNotThrow { configs.save(a.id,ConfigurationInput("fast premiumize","premiumize","key",fastResults=true)) }
         assertThrows(ApiError::class.java) { configs.save(a.id,ConfigurationInput("bad","torbox","key",excludedResolutions=listOf("2160p","1080p","720p","480p"),maxStreamsPerResolution=1,fastResults=true,targetStreams=2)) }
         configs.save(a.id,ConfigurationInput("fast","torbox",fastResults=true,targetStreams=2),c["id"].toString())
         val updated=configs.playbackConfiguration(c["id"].toString(),a.id)

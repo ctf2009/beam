@@ -141,7 +141,9 @@ class TorBoxStreamProvider(private val api:TorBoxApi,private val discovery:Candi
                     if(!skipped) { failure=StreamStatus.fromUpstream(progress.failure);observe("CANDIDATE_FAILED") }
                 }
             }
-            val batch=operations.collect(work.filter { it.candidate.infoHash in available }.take(20), { outcome ->
+            val admitted=work.filter { it.candidate.infoHash in available }.take(20)
+            val accountLookup=api.accountLookup(secret,admitted.map { it.candidate.infoHash!! }.toSet())
+            val batch=operations.collect(admitted, { outcome ->
                 outcome.value?.let { progress ->
                     accept(progress)
                     if(progress.failure==null && progress.torrentId!=null) {
@@ -154,7 +156,7 @@ class TorBoxStreamProvider(private val api:TorBoxApi,private val discovery:Candi
                 }
                 targetMet(request,files).also { met -> if(met)observe("TIME_TO_TARGET_MS",((System.nanoTime()-startedNanos)/1_000_000).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
             }) { item ->
-                try { resolveCandidate(request,secret,revision,content,item,matcher,usable,linkSlots) }
+                try { resolveCandidate(request,secret,revision,content,item,matcher,usable,linkSlots,accountLookup) }
                 catch(error:TorBoxFailure) {
                     if(error.status in fatalStatuses)throw error
                     CandidateProgress(item.candidate,emptyList(),error.status)
@@ -231,10 +233,10 @@ class TorBoxStreamProvider(private val api:TorBoxApi,private val discovery:Candi
     }
 
     private fun resolveCandidate(request:PlaybackRequest,secret:String,revision:String,content:MediaContent,
-        pending:TorBoxPending,matcher:ContentMatcher,retained:List<TorBoxSavedFile>,slots:java.util.concurrent.atomic.AtomicInteger):CandidateProgress {
+        pending:TorBoxPending,matcher:ContentMatcher,retained:List<TorBoxSavedFile>,slots:java.util.concurrent.atomic.AtomicInteger,accountLookup:TorBoxAccountLookup):CandidateProgress {
         val candidate=pending.candidate
         checkCurrent(request,revision)
-        val torrent=inventory(request,secret,candidate.infoHash!!,revision)
+        val torrent=inventory(request,secret,candidate.infoHash!!,revision,accountLookup)
         val matches=matcher.matchFiles(content,candidate,torrent.files).also(telemetry::matchingReport).matchedFiles
         return resolveLinks(request,secret,revision,pending,torrent.id,matches,retained,slots,true)
     }
@@ -267,12 +269,12 @@ class TorBoxStreamProvider(private val api:TorBoxApi,private val discovery:Candi
         }
         return CandidateProgress(candidate,resolved,if(ids.any { it !in links })"UNAVAILABLE" else if(chosen.size<missing.size)"LIMIT" else null,matches,torrentId)
     }
-    private fun inventory(request:PlaybackRequest,secret:String,hash:String,revision:String):TorBoxTorrent {
+    private fun inventory(request:PlaybackRequest,secret:String,hash:String,revision:String,accountLookup:TorBoxAccountLookup):TorBoxTorrent {
         val accountIdentity=java.security.MessageDigest.getInstance("SHA-256")
             .digest(secret.toByteArray()).joinToString("") { "%02x".format(it) }
-        return attachmentLocks.withLock("$accountIdentity:$hash") { reconcileInventory(request,secret,hash,revision) }
+        return attachmentLocks.withLock("$accountIdentity:$hash") { reconcileInventory(request,secret,hash,revision,accountLookup) }
     }
-    private fun reconcileInventory(request:PlaybackRequest,secret:String,hash:String,revision:String):TorBoxTorrent {
+    private fun reconcileInventory(request:PlaybackRequest,secret:String,hash:String,revision:String,accountLookup:TorBoxAccountLookup):TorBoxTorrent {
         val mapping=accounts.get(request,hash)
         telemetry.observeCache("torbox-account-torrent",mapping!=null)
         val id=mapping?.takeIf { it.hash==hash }?.torrentId
@@ -281,7 +283,7 @@ class TorBoxStreamProvider(private val api:TorBoxApi,private val discovery:Candi
             catch(e:TorBoxFailure){if(e.status!="NOT_FOUND")throw e;accounts.remove(request,hash)}
         }
         // Reconcile account state before attaching, including after a previous ambiguous HTTP timeout.
-        val existing=measured(TraceStage.TORBOX_INVENTORY) { checkCurrent(request,revision);api.findExisting(secret,hash) }
+        val existing=measured(TraceStage.TORBOX_INVENTORY) { checkCurrent(request,revision);accountLookup.find(hash) }
         val torrent=existing ?: run {
             val attachedId=try { measured(TraceStage.TORBOX_ATTACH) { checkCurrent(request,revision);api.attachCached(secret,hash) } }
             catch(e:TorBoxFailure){

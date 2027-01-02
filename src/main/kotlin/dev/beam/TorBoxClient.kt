@@ -17,10 +17,12 @@ import tools.jackson.databind.json.JsonMapper
 class TorBoxFailure(val status:String):RuntimeException(status)
 class TorBoxFile(val id:Long,path:String,size:Long):FileDescriptor(path,size)
 class TorBoxTorrent(val id:Long,val hash:String,val files:List<TorBoxFile>)
+fun interface TorBoxAccountLookup { fun find(hash:String):TorBoxTorrent? }
 interface TorBoxApi {
     fun checkConnection(secret:String):ConnectionResult
     fun cached(secret:String,hashes:List<String>):Set<String>
     fun findExisting(secret:String,hash:String):TorBoxTorrent?
+    fun accountLookup(secret:String,hashes:Set<String>):TorBoxAccountLookup = TorBoxAccountLookup { findExisting(secret,it) }
     fun attachCached(secret:String,hash:String):Long
     fun inventory(secret:String,id:Long,hash:String):TorBoxTorrent
     fun links(secret:String,id:Long,fileIds:List<Long>):Map<Long,String>
@@ -107,18 +109,57 @@ class TorBoxClient(private val http:TorBoxHttp,private val budget:TorBoxRateBudg
         if(!data.isArray || data.size()>100)invalid()
         return data.toList().map { hash(text(it.path("hash"))).also { h -> if(h !in hashes)invalid() } }.toSet()
     }
-    override fun findExisting(secret:String,hash:String):TorBoxTorrent? {
-        for(page in 0..4) {
-            val data=request(secret,"torrents/mylist",query="offset=${page*200}&limit=200&bypass_cache=true")
-            if(!data.isArray || data.size()>200)invalid()
-            io.opentelemetry.context.Context.current().get(SearchObservation.KEY)?.count("TORBOX_ACCOUNT_PAGES",1)
-            data.firstOrNull { it.path("hash").asText().equals(hash,true) }?.let {
-                return parseInventory(it,nonnegative(it.path("id")),hash)
+    override fun findExisting(secret:String,hash:String)=accountLookup(secret,setOf(hash)).find(hash)
+
+    /** Request-owned cursor: no credential, account list or absence result enters a shared cache. */
+    override fun accountLookup(secret:String,hashes:Set<String>):TorBoxAccountLookup {
+        require(hashes.size<=20 && hashes.all { hashPattern.matches(it) })
+        return object:TorBoxAccountLookup {
+            private val lock=java.util.concurrent.locks.ReentrantLock(true)
+            private val matches=java.util.concurrent.ConcurrentHashMap<String,Result<TorBoxTorrent>>()
+            private val seenIds=mutableSetOf<Long>()
+            private var page=0
+            private var complete=false
+            private var failure:String?=null
+            override fun find(hash:String):TorBoxTorrent? {
+                require(hash in hashes)
+                while(true) {
+                    ProviderDeadline.remainingNanos()
+                    // A validated match must not wait behind another candidate's slow page.
+                    matches[hash]?.let { return it.getOrThrow() }
+                    try { lock.lockInterruptibly() }
+                    catch(_:InterruptedException){Thread.currentThread().interrupt();throw TorBoxFailure("TIMEOUT")}
+                    try {
+                        ProviderDeadline.remainingNanos()
+                        matches[hash]?.let { return it.getOrThrow() }
+                        failure?.let { throw TorBoxFailure(it) }
+                        if(complete)return null
+                        try { readPage() }
+                        catch(error:TorBoxFailure){failure=error.status}
+                    } finally { lock.unlock() }
+                    // Yield the fair cursor lock after every page; waiters can consume matches.
+                }
             }
-            if(data.size()<200)return null
+
+            private fun readPage() {
+                // Never infer absence from a truncated or failed traversal.
+                if(page>=50)throw TorBoxFailure("UNAVAILABLE")
+                val data=request(secret,"torrents/mylist",query="offset=${page*200}&limit=200&bypass_cache=true")
+                if(!data.isArray || data.size()>200)invalid()
+                io.opentelemetry.context.Context.current().get(SearchObservation.KEY)?.count("TORBOX_ACCOUNT_PAGES",1)
+                for(row in data) {
+                    if(!row.isObject)invalid()
+                    val id=nonnegative(row.path("id"))
+                    if(!seenIds.add(id))throw TorBoxFailure("UNAVAILABLE")
+                    val rowHash=row.path("hash").asText().lowercase(java.util.Locale.ROOT)
+                    if(rowHash in hashes && !matches.containsKey(rowHash))matches[rowHash]=try {
+                        Result.success(parseInventory(row,id,rowHash))
+                    } catch(error:TorBoxFailure) { Result.failure(error) }
+                }
+                page++
+                complete=data.size()<200
+            }
         }
-        // A bounded incomplete scan cannot establish absence: do not create duplicate account items.
-        throw TorBoxFailure("UNAVAILABLE")
     }
     override fun attachCached(secret:String,hash:String):Long {
         require(hashPattern.matches(hash))

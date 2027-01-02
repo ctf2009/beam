@@ -51,7 +51,7 @@ class Configurations(val store:Store,val secrets:Secrets,
             (b.maxFileSizeBytes!=null && (b.maxFileSizeBytes<1 || b.maxFileSizeBytes>1000000000000000L)) ||
             b.excludedSources.any{it !in sources} || b.excludedResolutions.any { it !in setOf("2160p","1080p","720p","480p","UNKNOWN") } ||
             b.maxStreamsPerResolution !in 1..20 || b.targetStreams !in 1..100 ||
-            (b.fastResults && (b.provider!="torbox" || b.targetStreams >
+            (b.fastResults && (b.targetStreams >
                 (5-b.excludedResolutions.distinct().size)*b.maxStreamsPerResolution)))reject(400,"INVALID_CONFIGURATION")
         val existing=id?.let{owned(it,owner)}
         val key=b.providerKey

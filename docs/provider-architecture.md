@@ -116,7 +116,7 @@ To add a provider: implement and register StreamProvider, map its API/errors int
 
 Tests exercise the public addon/configuration path with a synthetic alternative provider, preserved legacy encrypted private cache entries, cross-provider isolation, configuration changes during resolution, partial failures, the schema migration, existing authentication/MFA/CSRF and movie/episode rules. These tests use temporary databases and synthetic provider responses, not live playback.
 
-The v0.1.2 release includes both providers, supported single-season packs, native packages and TorBox partial-result recovery. Shared account-list reuse, cross-request inventory caching, aggregation and Usenet remain unimplemented. Release tests are separate from sustained live playback and expiry acceptance.
+The v0.1.2 release includes both providers, supported single-season packs, native packages and TorBox partial-result recovery. Request-local account-list reuse is implemented. Cross-request inventory caching, aggregation and Usenet remain unimplemented. Release tests are separate from sustained live playback and expiry acceptance.
 
 
 ## Stremio result naming and layout (deployed 2 December 2026)

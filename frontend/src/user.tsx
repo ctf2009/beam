@@ -180,7 +180,7 @@ function ConfigEditor({config,missing,providers,done}:{config:Config|null;missin
  const save=(e:React.FormEvent)=>{e.preventDefault();void run(async()=>{
   await api('/configurations'+(config?'/'+config.id:''),config?'PUT':'POST',{name,provider:providerId,...(key?{providerKey:key}:{}),
    maxFileSizeBytes:maxGb===null?null:Math.round(maxGb*1e9),excludedSources:blocked,excludedResolutions:resOff,maxStreamsPerResolution:perRes,
-   fastResults:providerId==='torbox'&&fastResults,targetStreams});
+   fastResults,targetStreams});
   done();
  },config?'Saved. Your cached results were cleared so the new filters apply.':'Configuration created. Install it in Stremio from your addons.')};
 
@@ -206,11 +206,11 @@ function ConfigEditor({config,missing,providers,done}:{config:Config|null;missin
       <input className="input" type="password" autoComplete="off" required={keyRequired} value={key} placeholder={keyRequired?'Paste your API key':'••••••••••••'} onChange={e=>setKey(e.target.value)}/></label>
     </fieldset>
 
-    {providerId==='torbox'&&<fieldset className="group"><legend>Fast results</legend>
+    <fieldset className="group"><legend>Fast results</legend>
      <label><input type="checkbox" checked={fastResults} onChange={e=>setFastResults(e.target.checked)}/> Return once enough playable streams are ready</label>
      {fastResults&&<label className="field">Target streams<input className="input" type="number" required min={1} max={Math.max(1,(5-resOff.length)*perRes)} value={targetStreams} onChange={e=>setTargetStreams(Number(e.target.value))}/></label>}
      <p className="note">Applies to this movie or episode after your filters. A faster response may miss a slower, better release. If fewer streams are found, beam returns those available. Remaining work stops; there is no background search.</p>
-    </fieldset>}
+    </fieldset>
     <fieldset className="group"><legend>Maximum file size</legend>
      <div className="row">{SIZE_PRESETS.map(([v,l])=><button key={l} type="button" className="preset" aria-pressed={size===v} onClick={()=>setSize(v)}>{l}</button>)}</div>
      <label className="field" style={{maxWidth:260}}>Custom limit (GB)<input className="input" type="number" min="0.001" step="0.001" placeholder="No limit" value={size} onChange={e=>setSize(e.target.value)}/></label>
